@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UF ISM 6215 SQL Studio — Learn First, Practice Second</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- AlaSQL In-Browser SQL Engine -->
+  <script src="https://cdn.jsdelivr.net/npm/alasql@4/dist/alasql.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
+    textarea.sql-editor { tab-size: 2; line-height: 1.6; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/30">
+
+  <!-- COMPACT MOBILE-FIRST HEADER -->
+  <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-2.5">
+    <div class="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
+      <!-- Left: Mobile Lesson Drawer Button + Brand -->
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="btn-open-nav" class="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition shrink-0" aria-label="Open Lessons">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-mono font-bold text-xs shadow-sm shadow-indigo-500/30 shrink-0">
+          SQL
+        </div>
+        <div class="truncate">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight leading-tight truncate">UF ISM 6215 SQL Studio</h1>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Learn First, Practice Second</p>
+        </div>
+      </div>
+
+      <!-- Right: Progress, Schema Modal, Reset DB, Theme -->
+      <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <!-- Compact Progress Pill -->
+        <div class="hidden sm:flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+          <span id="progress-text" class="text-xs font-bold text-indigo-600 dark:text-indigo-400">0/12</span>
+          <div class="w-16 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+            <div id="progress-bar" class="h-full bg-indigo-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Tables & Data Button -->
+        <button id="btn-open-schema" class="px-2.5 sm:px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-xs font-semibold transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+          <span>Schema</span>
+        </button>
+
+        <!-- Reset DB -->
+        <button id="btn-reset-db" title="Reset Database to Original 5 Tables" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+
+        <!-- Theme Toggle -->
+        <button id="btn-theme" title="Toggle Dark/Light Mode" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+          <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MOBILE LESSON SELECTOR BAR -->
+  <div class="lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
+    <button id="btn-mobile-lesson-picker" class="flex-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+      <span id="mobile-current-lesson" class="truncate">Lesson 1.1: Selecting Columns &amp; WHERE</span>
+      <svg class="w-4 h-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+    </button>
+    <span id="mobile-progress-pill" class="text-[11px] font-bold px-2.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">0/12</span>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- DESKTOP SIDEBAR: CURRICULUM NAV -->
+    <aside class="hidden lg:flex lg:col-span-4 xl:col-span-3 flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden max-h-[calc(100vh-100px)] sticky top-[76px]">
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Curriculum</span>
+        <span class="text-[11px] font-mono text-indigo-600 dark:text-indigo-400">5 Modules</span>
+      </div>
+      <div id="desktop-nav-list" class="p-3 overflow-y-auto flex-1 space-y-3">
+        <!-- Populated by JS -->
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-4 min-w-0">
+
+      <!-- LESSON HEADER + LEARN / PRACTICE STEPPER TABS -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5">
+        <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+          <div>
+            <span id="lesson-module-badge" class="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 mb-1.5">
+              Module 1
+            </span>
+            <h2 id="lesson-title" class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
+              Loading...
+            </h2>
+          </div>
+          <div id="lesson-done-badge" class="hidden items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            Completed
+          </div>
+        </div>
+
+        <!-- 1. LEARN | 2. PRACTICE TABS -->
+        <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+          <button id="tab-learn" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 bg-indigo-600 text-white shadow-sm">
+            <span class="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[11px] font-bold">1</span>
+            <span>Learn Concept</span>
+          </button>
+          <button id="tab-practice" class="py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60">
+            <span class="w-5 h-5 rounded-full bg-slate-300/60 dark:bg-slate-700 flex items-center justify-center text-[11px] font-bold">2</span>
+            <span id="tab-practice-label">Practice Task</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 1: LEARN TAB (Default for every lesson!)                       -->
+      <!-- =================================================================== -->
+      <div id="view-learn" class="space-y-4">
+
+        <!-- Plain-English Explanation -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-3">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+            What You Are Learning
+          </h3>
+          <p id="learn-explanation" class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed"></p>
+
+          <!-- Visual Syntax Blueprint -->
+          <div class="pt-2">
+            <div class="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">Syntax Blueprint &amp; Clause Order:</div>
+            <div id="learn-blueprint" class="p-3.5 rounded-xl bg-slate-950 text-indigo-100 font-mono text-xs sm:text-sm overflow-x-auto border border-slate-800 leading-relaxed"></div>
+          </div>
+        </div>
+
+        <!-- Annotated Worked Example + Live "Run Example" Button -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div class="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">Worked Example (Live Database)</h3>
+              <p id="learn-example-caption" class="text-xs text-slate-500 dark:text-slate-400"></p>
+            </div>
+            <button id="btn-run-example" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+              Run Example
+            </button>
+          </div>
+
+          <div class="p-4 sm:p-5 space-y-3">
+            <pre id="learn-example-sql" class="p-3.5 rounded-xl bg-slate-950 text-emerald-300 font-mono text-xs sm:text-sm overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+            <div id="learn-example-annotations" class="space-y-1.5 text-xs text-slate-600 dark:text-slate-300"></div>
+
+            <!-- Live Example Output Container -->
+            <div id="learn-example-output-wrap" class="hidden pt-2">
+              <div class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1.5 flex items-center justify-between">
+                <span>Live Example Result:</span>
+                <span id="learn-example-meta" class="font-mono text-[11px] text-slate-400"></span>
+              </div>
+              <div id="learn-example-output" class="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-slate-50/50 dark:bg-slate-950/60"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Key ISM 6215 Rules / Gotchas -->
+        <div class="bg-amber-50/80 dark:bg-amber-950/25 rounded-2xl border border-amber-200 dark:border-amber-800/60 p-4 sm:p-5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 mb-2 flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            UF ISM 6215 Rules &amp; Gotchas
+          </h3>
+          <ul id="learn-gotchas" class="list-disc list-inside space-y-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200/90"></ul>
+        </div>
+
+        <!-- Prominent CTA to Practice -->
+        <div class="flex justify-end pt-1 pb-4">
+          <button id="btn-go-practice" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-lg shadow-indigo-500/25 transition flex items-center justify-center gap-2">
+            <span id="btn-go-practice-text">Ready? Go to Practice</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 2: PRACTICE TAB (or Module 5 Sandbox)                          -->
+      <!-- =================================================================== -->
+      <div id="view-practice" class="hidden space-y-4">
+
+        <!-- Practice Prompt Card -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Your Hands-On Task</h3>
+            <!-- Collapsible Quick Syntax Reference Toggle -->
+            <button id="btn-toggle-ref" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1">
+              <span>Quick Syntax Reference</span>
+              <svg id="ref-chevron" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+          </div>
+          <p id="practice-task" class="text-sm text-slate-800 dark:text-slate-100 font-medium leading-relaxed"></p>
+
+          <!-- Collapsible Quick Syntax Reference Drawer -->
+          <div id="quick-ref-drawer" class="hidden p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+            <div class="font-mono text-[11px] text-indigo-600 dark:text-indigo-300 overflow-x-auto whitespace-nowrap">
+              SELECT → FROM → WHERE → GROUP BY → HAVING → ORDER BY;
+            </div>
+            <div id="quick-ref-content" class="font-mono text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap"></div>
+          </div>
+
+          <!-- Hint Box -->
+          <div id="hint-box" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200">
+            <span class="font-bold">Hint:</span> <span id="hint-text"></span>
+          </div>
+
+          <!-- Module 5 Clickable Snippets (Only shown in Module 5) -->
+          <div id="sandbox-snippets" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2"></div>
+        </div>
+
+        <!-- SQL Editor Card -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">SQL Query Editor</span>
+            <span id="lint-badge" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-md"></span>
+          </div>
+
+          <textarea
+            id="sql-input"
+            rows="6"
+            spellcheck="false"
+            placeholder="Write your MySQL query here... (end with ;)"
+            class="sql-editor w-full p-4 font-mono text-sm bg-white dark:bg-slate-950 text-slate-800 dark:text-indigo-100 focus:outline-none resize-y"
+          ></textarea>
+
+          <!-- Action Buttons -->
+          <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-run" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+                Run Query
+              </button>
+              <button id="btn-check" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                Check Answer
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btn-hint" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 transition">Hint</button>
+              <button id="btn-solution" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 transition">Show Solution</button>
+              <button id="btn-reset" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 transition">Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Feedback & Query Output -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden min-h-[180px] flex flex-col">
+          <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Query Output</span>
+            <span id="result-meta" class="text-xs font-mono text-slate-500 dark:text-slate-400">Ready</span>
+          </div>
+          <div id="feedback-banner" class="hidden px-4 py-3 text-xs border-b"></div>
+          <div id="result-container" class="p-4 overflow-x-auto flex-1">
+            <div class="text-xs sm:text-sm text-slate-400 dark:text-slate-500 text-center py-6">
+              Run your query to see the output table here.
+            </div>
+          </div>
+        </div>
+
+        <!-- Next Lesson Footer Button -->
+        <div id="next-lesson-wrap" class="hidden justify-end pb-4">
+          <button id="btn-next-lesson" class="w-full sm:w-auto px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-md transition flex items-center justify-center gap-2">
+            <span>Next Lesson</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+          </button>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- MOBILE CURRICULUM DRAWER -->
+  <div id="mobile-nav-drawer" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm">
+    <div class="w-80 max-w-[85vw] h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl">
+      <div class="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <span class="text-sm font-bold text-slate-900 dark:text-white">Select Lesson</span>
+        <button id="btn-close-nav" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="mobile-nav-list" class="p-3 overflow-y-auto flex-1 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- TABLES & DATA (SCHEMA) MODAL -->
+  <div id="schema-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 dark:text-white">ISM 6215 Tables &amp; Live Data</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Tap a table to inspect columns, PK/FK keys, and live rows.</p>
+        </div>
+        <button id="btn-close-schema" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <!-- Table Pills -->
+      <div id="schema-table-tabs" class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex gap-2 overflow-x-auto"></div>
+      <!-- Selected Table Details + Rows -->
+      <div id="schema-modal-body" class="p-4 overflow-y-auto flex-1 space-y-4"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. DATABASE SCHEMA & SEED DATA (5 ISM 6215 Tables)
+    // =========================================================================
+    const SCHEMA_META = [
+      {
+        name: 'Customer_T',
+        desc: 'Customer master records.',
+        columns: [
+          { name: 'CustomerID', type: 'INT', key: 'PK' },
+          { name: 'CustomerName', type: 'VARCHAR(50)', key: '' },
+          { name: 'CustomerCity', type: 'VARCHAR(30)', key: '' },
+          { name: 'CustomerState', type: 'CHAR(2)', key: '' },
+        ],
+      },
+      {
+        name: 'Product_T',
+        desc: 'Furniture catalog with finish, price, and product line.',
+        columns: [
+          { name: 'ProductID', type: 'INT', key: 'PK' },
+          { name: 'ProductDescription', type: 'VARCHAR(50)', key: '' },
+          { name: 'ProductFinish', type: 'VARCHAR(30)', key: '' },
+          { name: 'ProductStandardPrice', type: 'DECIMAL(6,2)', key: '' },
+          { name: 'ProductLineID', type: 'INT', key: 'FK' },
+        ],
+      },
+      {
+        name: 'Order_T',
+        desc: 'Customer order headers.',
+        columns: [
+          { name: 'OrderID', type: 'INT', key: 'PK' },
+          { name: 'OrderDate', type: 'DATE', key: '' },
+          { name: 'CustomerID', type: 'INT', key: 'FK → Customer_T' },
+        ],
+      },
+      {
+        name: 'OrderLine_T',
+        desc: 'Associative entity linking Orders and Products.',
+        columns: [
+          { name: 'OrderID', type: 'INT', key: 'PK/FK → Order_T' },
+          { name: 'ProductID', type: 'INT', key: 'PK/FK → Product_T' },
+          { name: 'OrderedQuantity', type: 'INT', key: '' },
+        ],
+      },
+      {
+        name: 'Employee_T',
+        desc: 'Staff records with recursive ManagerID for self-joins.',
+        columns: [
+          { name: 'EmployeeID', type: 'INT', key: 'PK' },
+          { name: 'EmployeeName', type: 'VARCHAR(50)', key: '' },
+          { name: 'ManagerID', type: 'INT', key: 'FK → Employee_T' },
+          { name: 'Department', type: 'VARCHAR(30)', key: '' },
+        ],
+      },
+    ];
+
+    function initDatabase() {
+      ['Customer_T', 'Product_T', 'Order_T', 'OrderLine_T', 'Employee_T', 'Supplier_T'].forEach((t) => {
+        try { alasql(`DROP TABLE IF EXISTS ${t}`); } catch (e) {}
+      });
+
+      alasql(`CREATE TABLE Customer_T (CustomerID INT, CustomerName VARCHAR(50), CustomerCity VARCHAR(30), CustomerState CHAR(2))`);
+      alasql(`CREATE TABLE Product_T (ProductID INT, ProductDescription VARCHAR(50), ProductFinish VARCHAR(30), ProductStandardPrice DECIMAL(6,2), ProductLineID INT)`);
+      alasql(`CREATE TABLE Order_T (OrderID INT, OrderDate DATE, CustomerID INT)`);
+      alasql(`CREATE TABLE OrderLine_T (OrderID INT, ProductID INT, OrderedQuantity INT)`);
+      alasql(`CREATE TABLE Employee_T (EmployeeID INT, EmployeeName VARCHAR(50), ManagerID INT, Department VARCHAR(30))`);
+
+      alasql.tables.Customer_T.data = [
+        { CustomerID: 1, CustomerName: 'Contemporary Casuals', CustomerCity: 'Gainesville', CustomerState: 'FL' },
+        { CustomerID: 2, CustomerName: 'Value Furniture', CustomerCity: 'Plano', CustomerState: 'TX' },
+        { CustomerID: 3, CustomerName: 'Home Furnishings', CustomerCity: 'Orlando', CustomerState: 'FL' },
+        { CustomerID: 4, CustomerName: 'Eastern Furniture', CustomerCity: 'Carteret', CustomerState: 'NJ' },
+        { CustomerID: 5, CustomerName: 'Impressions', CustomerCity: 'Sacramento', CustomerState: 'CA' },
+        { CustomerID: 6, CustomerName: 'Furniture Gallery', CustomerCity: 'Boulder', CustomerState: 'CO' },
+      ];
+
+      alasql.tables.Product_T.data = [
+        { ProductID: 1, ProductDescription: 'End Table', ProductFinish: 'Cherry', ProductStandardPrice: 175.00, ProductLineID: 1 },
+        { ProductID: 2, ProductDescription: 'Coffee Table', ProductFinish: 'Natural Ash', ProductStandardPrice: 200.00, ProductLineID: 2 },
+        { ProductID: 3, ProductDescription: 'Computer Desk', ProductFinish: 'Natural Ash', ProductStandardPrice: 375.00, ProductLineID: 2 },
+        { ProductID: 4, ProductDescription: 'Entertainment Center', ProductFinish: 'Natural Maple', ProductStandardPrice: 650.00, ProductLineID: 3 },
+        { ProductID: 5, ProductDescription: 'Writers Desk', ProductFinish: 'Cherry', ProductStandardPrice: 325.00, ProductLineID: 1 },
+        { ProductID: 6, ProductDescription: '8-Drawer Desk', ProductFinish: 'White Ash', ProductStandardPrice: 750.00, ProductLineID: 2 },
+        { ProductID: 7, ProductDescription: 'Dining Table', ProductFinish: 'Natural Ash', ProductStandardPrice: 800.00, ProductLineID: 2 },
+        { ProductID: 8, ProductDescription: 'Computer Desk', ProductFinish: 'Walnut', ProductStandardPrice: 250.00, ProductLineID: 3 },
+      ];
+
+      alasql.tables.Order_T.data = [
+        { OrderID: 1001, OrderDate: '2026-10-21', CustomerID: 1 },
+        { OrderID: 1002, OrderDate: '2026-10-21', CustomerID: 3 },
+        { OrderID: 1003, OrderDate: '2026-10-22', CustomerID: 2 },
+        { OrderID: 1004, OrderDate: '2026-10-22', CustomerID: 1 },
+        { OrderID: 1005, OrderDate: '2026-10-24', CustomerID: 4 },
+      ];
+
+      alasql.tables.OrderLine_T.data = [
+        { OrderID: 1001, ProductID: 1, OrderedQuantity: 2 },
+        { OrderID: 1001, ProductID: 2, OrderedQuantity: 2 },
+        { OrderID: 1001, ProductID: 4, OrderedQuantity: 1 },
+        { OrderID: 1002, ProductID: 3, OrderedQuantity: 5 },
+        { OrderID: 1003, ProductID: 3, OrderedQuantity: 3 },
+        { OrderID: 1004, ProductID: 6, OrderedQuantity: 2 },
+        { OrderID: 1004, ProductID: 8, OrderedQuantity: 2 },
+        { OrderID: 1005, ProductID: 4, OrderedQuantity: 4 },
+      ];
+
+      alasql.tables.Employee_T.data = [
+        { EmployeeID: 101, EmployeeName: 'Robert Lewis', ManagerID: null, Department: 'Executive' },
+        { EmployeeID: 102, EmployeeName: 'Sarah Chen', ManagerID: 101, Department: 'Sales' },
+        { EmployeeID: 103, EmployeeName: 'Marcus Vance', ManagerID: 101, Department: 'Operations' },
+        { EmployeeID: 104, EmployeeName: 'Elena Rostova', ManagerID: 102, Department: 'Sales' },
+        { EmployeeID: 105, EmployeeName: 'David Kim', ManagerID: 102, Department: 'Sales' },
+        { EmployeeID: 106, EmployeeName: 'Priya Patel', ManagerID: 103, Department: 'Operations' },
+      ];
+    }
+
+    // =========================================================================
+    // 2. PROGRESSIVE CURRICULUM (Learn First -> Practice Second)
+    // =========================================================================
+    const MODULES = [
+      {
+        id: 'm1',
+        title: 'Module 1: SELECT, WHERE & ORDER BY',
+        lessons: [
+          {
+            id: 'l1_1',
+            code: '1.1',
+            title: 'Selecting Columns & Filtering with WHERE',
+            explanation: 'Every SQL read query starts with SELECT (which columns you want) and FROM (which table holds them). Adding a WHERE clause filters individual rows so only records matching your condition (like =, >=, <, AND, OR) are returned.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> column1, column2\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">WHERE</span> condition <span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Find all customers located in Florida (FL).',
+            exampleSql: `SELECT CustomerName, CustomerCity, CustomerState\nFROM Customer_T\nWHERE CustomerState = 'FL';`,
+            annotations: [
+              '<strong>SELECT</strong> picks only the 3 columns we care about (instead of SELECT *).',
+              '<strong>FROM Customer_T</strong> tells MySQL which table to read.',
+              '<strong>WHERE CustomerState = \'FL\'</strong> filters rows using single quotes around text values.',
+            ],
+            gotchas: [
+              'Always wrap text/string values in single quotes (\'FL\', \'Cherry\'), but never wrap numbers (300).',
+              'End every MySQL statement with a semicolon (;).',
+              'Use ALL CAPS for SQL keywords (SELECT, FROM, WHERE) per UF ISM 6215 style.',
+            ],
+            quickRef: `SELECT col1, col2\nFROM Product_T\nWHERE ProductStandardPrice >= 300;`,
+            task: 'List the ProductDescription, ProductFinish, and ProductStandardPrice from Product_T for all products priced at $300 or more.',
+            hint: 'Use SELECT ProductDescription, ProductFinish, ProductStandardPrice FROM Product_T WHERE ProductStandardPrice >= 300;',
+            solution: `SELECT ProductDescription, ProductFinish, ProductStandardPrice\nFROM Product_T\nWHERE ProductStandardPrice >= 300;`,
+            orderMatters: false,
+          },
+          {
+            id: 'l1_2',
+            code: '1.2',
+            title: 'Sorting with ORDER BY & DISTINCT',
+            explanation: 'SQL tables have no guaranteed row order. Use ORDER BY at the very end of your query to sort results ascending (ASC, the default) or descending (DESC). Use DISTINCT right after SELECT to eliminate duplicate values.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT DISTINCT</span> column1\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">WHERE</span> condition\n<span class="text-indigo-400 font-bold">ORDER BY</span> column1 <span class="text-emerald-400">ASC | DESC</span><span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'List all products sorted from most expensive to least expensive.',
+            exampleSql: `SELECT ProductDescription, ProductStandardPrice\nFROM Product_T\nORDER BY ProductStandardPrice DESC;`,
+            annotations: [
+              '<strong>ORDER BY ... DESC</strong> puts the highest price ($800) at the top.',
+              'Notice that ORDER BY always comes <strong>after</strong> WHERE.',
+            ],
+            gotchas: [
+              'ORDER BY must always be the final clause in your query.',
+              'DISTINCT applies to the entire row of selected columns and goes immediately after SELECT.',
+            ],
+            quickRef: `SELECT DISTINCT CustomerState\nFROM Customer_T\nORDER BY CustomerState ASC;`,
+            task: 'Retrieve a list of unique (non-duplicate) CustomerState values from Customer_T, sorted alphabetically (A to Z).',
+            hint: 'Use SELECT DISTINCT CustomerState FROM Customer_T ORDER BY CustomerState ASC;',
+            solution: `SELECT DISTINCT CustomerState\nFROM Customer_T\nORDER BY CustomerState ASC;`,
+            orderMatters: true,
+          },
+          {
+            id: 'l1_3',
+            code: '1.3',
+            title: 'Derived Attributes & Column Aliases',
+            explanation: 'You can perform arithmetic directly in the SELECT clause (such as +, -, *, /) to create a derived attribute. Use the AS keyword to give that calculated column a clean, readable alias.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> col1, col2 * 1.1 <span class="text-indigo-400 font-bold">AS</span> AliasName\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">WHERE</span> condition<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Show each product with a $25 shipping fee added.',
+            exampleSql: `SELECT ProductDescription, ProductStandardPrice, ProductStandardPrice + 25 AS PriceWithShipping\nFROM Product_T\nWHERE ProductFinish = 'Natural Ash';`,
+            annotations: [
+              '<strong>ProductStandardPrice + 25</strong> calculates a new value on the fly without changing the stored table.',
+              '<strong>AS PriceWithShipping</strong> names the output column cleanly.',
+            ],
+            gotchas: [
+              'Avoid spaces in column aliases (use NewPrice instead of "New Price") so they are easier to reference.',
+              'Calculated values are temporary—they do not overwrite data in Product_T.',
+            ],
+            quickRef: `SELECT col1, col2 * 1.1 AS NewPrice\nFROM Product_T\nWHERE ProductFinish = 'Cherry';`,
+            task: 'For all products with a Cherry finish, display ProductDescription, ProductStandardPrice, and a calculated column aliased as NewPrice showing a 10% price increase (ProductStandardPrice * 1.1).',
+            hint: 'SELECT ProductDescription, ProductStandardPrice, ProductStandardPrice * 1.1 AS NewPrice FROM Product_T WHERE ProductFinish = \'Cherry\';',
+            solution: `SELECT ProductDescription, ProductStandardPrice, ProductStandardPrice * 1.1 AS NewPrice\nFROM Product_T\nWHERE ProductFinish = 'Cherry';`,
+            orderMatters: false,
+          },
+        ],
+      },
+      {
+        id: 'm2',
+        title: 'Module 2: Aggregates, GROUP BY & HAVING',
+        lessons: [
+          {
+            id: 'l2_1',
+            code: '2.1',
+            title: 'Aggregate Functions (COUNT, SUM, AVG, MIN, MAX)',
+            explanation: 'Aggregate functions summarize many rows into a single number: COUNT(*) counts rows, SUM() totals a numeric column, AVG() computes the mean, and MIN()/MAX() find extremes.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> <span class="text-emerald-400">COUNT(*)</span> <span class="text-indigo-400 font-bold">AS</span> TotalRows, <span class="text-emerald-400">AVG(col)</span> <span class="text-indigo-400 font-bold">AS</span> AvgVal\n<span class="text-indigo-400 font-bold">FROM</span> Table_T<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Find the lowest and highest product prices in Product_T.',
+            exampleSql: `SELECT MIN(ProductStandardPrice) AS LowestPrice, MAX(ProductStandardPrice) AS HighestPrice\nFROM Product_T;`,
+            annotations: [
+              '<strong>MIN()</strong> and <strong>MAX()</strong> scan all 8 rows and collapse them into 1 summary row.',
+              'Always alias aggregate columns with <strong>AS</strong> so the output header is clear.',
+            ],
+            gotchas: [
+              'COUNT(*) counts all rows including NULLs; COUNT(column) skips NULL values.',
+              'Do not mix ungrouped regular columns with aggregate functions without a GROUP BY clause.',
+            ],
+            quickRef: `SELECT COUNT(*) AS TotalProducts, AVG(ProductStandardPrice) AS AvgPrice\nFROM Product_T;`,
+            task: 'Calculate the total number of products (aliased as TotalProducts) and the average standard price (aliased as AvgPrice) across Product_T.',
+            hint: 'Use COUNT(*) AS TotalProducts and AVG(ProductStandardPrice) AS AvgPrice FROM Product_T;',
+            solution: `SELECT COUNT(*) AS TotalProducts, AVG(ProductStandardPrice) AS AvgPrice\nFROM Product_T;`,
+            orderMatters: false,
+          },
+          {
+            id: 'l2_2',
+            code: '2.2',
+            title: 'Grouping Data with GROUP BY',
+            explanation: 'Instead of one grand total for the whole table, GROUP BY splits rows into buckets (like by ProductFinish or CustomerState) and runs your aggregate function separately on each bucket.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> GroupCol, <span class="text-emerald-400">COUNT(*)</span> <span class="text-indigo-400 font-bold">AS</span> CountAlias\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">GROUP BY</span> GroupCol<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Count how many customers live in each state.',
+            exampleSql: `SELECT CustomerState, COUNT(*) AS CustomerCount\nFROM Customer_T\nGROUP BY CustomerState;`,
+            annotations: [
+              '<strong>GROUP BY CustomerState</strong> creates one bucket per state (FL, TX, NJ, CA, CO).',
+              '<strong>COUNT(*)</strong> then counts how many rows fell into each state bucket.',
+            ],
+            gotchas: [
+              'ISM 6215 Rule: Every non-aggregated column in your SELECT list MUST appear in your GROUP BY clause.',
+            ],
+            quickRef: `SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice\nFROM Product_T\nGROUP BY ProductFinish;`,
+            task: 'List each ProductFinish and the average standard price (aliased as AvgPrice) for products in that finish.',
+            hint: 'SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice FROM Product_T GROUP BY ProductFinish;',
+            solution: `SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice\nFROM Product_T\nGROUP BY ProductFinish;`,
+            orderMatters: false,
+          },
+          {
+            id: 'l2_3',
+            code: '2.3',
+            title: 'Filtering Groups with HAVING (WHERE vs. HAVING)',
+            explanation: 'WHERE filters individual rows BEFORE they are grouped. HAVING filters the aggregated groups AFTER GROUP BY has run. Whenever you filter on an aggregate like COUNT(*) > 1 or AVG(price) > 200, you must use HAVING.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> GroupCol, <span class="text-emerald-400">COUNT(*)</span> <span class="text-indigo-400 font-bold">AS</span> Cnt\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">WHERE</span> row_condition\n<span class="text-indigo-400 font-bold">GROUP BY</span> GroupCol\n<span class="text-indigo-400 font-bold">HAVING</span> <span class="text-emerald-400">COUNT(*)</span> > 1<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Find states that have more than 1 customer.',
+            exampleSql: `SELECT CustomerState, COUNT(*) AS CustomerCount\nFROM Customer_T\nGROUP BY CustomerState\nHAVING COUNT(*) > 1;`,
+            annotations: [
+              '<strong>GROUP BY CustomerState</strong> counts customers per state.',
+              '<strong>HAVING COUNT(*) > 1</strong> keeps only FL (which has 2 customers) and drops single-customer states.',
+            ],
+            gotchas: [
+              'MySQL Error 1111: Putting COUNT(*) or AVG() inside WHERE will fail. Always put aggregate filters in HAVING.',
+              'Clause order: WHERE comes BEFORE GROUP BY; HAVING comes AFTER GROUP BY.',
+            ],
+            quickRef: `SELECT ProductFinish, COUNT(*) AS ProductCount\nFROM Product_T\nGROUP BY ProductFinish\nHAVING COUNT(*) > 1;`,
+            task: 'List each ProductFinish and the number of products in that finish (aliased as ProductCount), but only include finishes that have more than 1 product.',
+            hint: 'Group by ProductFinish and add HAVING COUNT(*) > 1;',
+            solution: `SELECT ProductFinish, COUNT(*) AS ProductCount\nFROM Product_T\nGROUP BY ProductFinish\nHAVING COUNT(*) > 1;`,
+            orderMatters: false,
+          },
+        ],
+      },
+      {
+        id: 'm3',
+        title: 'Module 3: Joining Tables',
+        lessons: [
+          {
+            id: 'l3_1',
+            code: '3.1',
+            title: 'INNER JOIN (Connecting Tables via PK & FK)',
+            explanation: 'Relational databases split data across tables to avoid duplication. An INNER JOIN stitches two tables back together by matching a Foreign Key (FK) in one table to a Primary Key (PK) in another, returning only rows that match in both.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> a.Col1, b.Col2\n<span class="text-indigo-400 font-bold">FROM</span> TableA a\n<span class="text-indigo-400 font-bold">INNER JOIN</span> TableB b <span class="text-indigo-400 font-bold">ON</span> a.KeyID = b.KeyID<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Show each OrderLine with the ProductDescription from Product_T.',
+            exampleSql: `SELECT ol.OrderID, p.ProductDescription, ol.OrderedQuantity\nFROM OrderLine_T ol\nINNER JOIN Product_T p ON ol.ProductID = p.ProductID\nWHERE ol.OrderID = 1001;`,
+            annotations: [
+              '<strong>ol</strong> and <strong>p</strong> are short table aliases so we do not have to retype full table names.',
+              '<strong>ON ol.ProductID = p.ProductID</strong> matches the FK in OrderLine_T to the PK in Product_T.',
+            ],
+            gotchas: [
+              'Always prefix shared column names (like CustomerID or OrderID) with their table alias (o.CustomerID) to avoid "ambiguous column" errors.',
+            ],
+            quickRef: `SELECT o.OrderID, o.OrderDate, c.CustomerName\nFROM Order_T o\nINNER JOIN Customer_T c ON o.CustomerID = c.CustomerID\nORDER BY o.OrderID ASC;`,
+            task: 'List OrderID, OrderDate, and CustomerName for all orders by joining Order_T and Customer_T. Sort by OrderID ascending.',
+            hint: 'Join Order_T o INNER JOIN Customer_T c ON o.CustomerID = c.CustomerID and ORDER BY o.OrderID ASC;',
+            solution: `SELECT o.OrderID, o.OrderDate, c.CustomerName\nFROM Order_T o\nINNER JOIN Customer_T c ON o.CustomerID = c.CustomerID\nORDER BY o.OrderID ASC;`,
+            orderMatters: true,
+          },
+          {
+            id: 'l3_2',
+            code: '3.2',
+            title: 'LEFT OUTER JOIN (Finding Unmatched Rows / NULLs)',
+            explanation: 'An INNER JOIN drops rows that have no match. A LEFT OUTER JOIN keeps EVERY row from the left table, even if there is no matching row in the right table—filling the right-side columns with NULL.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> leftT.Col1, rightT.Col2\n<span class="text-indigo-400 font-bold">FROM</span> LeftTable leftT\n<span class="text-indigo-400 font-bold">LEFT OUTER JOIN</span> RightTable rightT <span class="text-indigo-400 font-bold">ON</span> leftT.ID = rightT.ID<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Show all products and any OrderIDs where they were ordered (notice products never ordered show NULL).',
+            exampleSql: `SELECT p.ProductDescription, ol.OrderID\nFROM Product_T p\nLEFT OUTER JOIN OrderLine_T ol ON p.ProductID = ol.ProductID\nORDER BY p.ProductDescription ASC;`,
+            annotations: [
+              '<strong>Product_T</strong> is on the left, so every product appears—even Dining Table and Writers Desk (with NULL OrderID).',
+            ],
+            gotchas: [
+              'To find ONLY customers with zero orders, you can add WHERE o.OrderID IS NULL after a LEFT OUTER JOIN.',
+            ],
+            quickRef: `SELECT c.CustomerName, o.OrderID\nFROM Customer_T c\nLEFT OUTER JOIN Order_T o ON c.CustomerID = o.CustomerID\nORDER BY c.CustomerName ASC;`,
+            task: 'List every CustomerName from Customer_T alongside their OrderID from Order_T, including customers who have NOT placed any orders. Sort by CustomerName ascending.',
+            hint: 'Start with FROM Customer_T c LEFT OUTER JOIN Order_T o ON c.CustomerID = o.CustomerID ORDER BY c.CustomerName ASC;',
+            solution: `SELECT c.CustomerName, o.OrderID\nFROM Customer_T c\nLEFT OUTER JOIN Order_T o ON c.CustomerID = o.CustomerID\nORDER BY c.CustomerName ASC;`,
+            orderMatters: true,
+          },
+          {
+            id: 'l3_3',
+            code: '3.3',
+            title: 'Multi-Table Joins & SELF JOIN',
+            explanation: 'You can chain multiple INNER JOINs (remember the N-1 rule: 3 tables need 2 join conditions). A SELF JOIN is a special join where a table is joined to ITSELF using two different aliases—essential for hierarchies like Employees and Managers in Employee_T.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> e.EmployeeName, m.EmployeeName <span class="text-indigo-400 font-bold">AS</span> ManagerName\n<span class="text-indigo-400 font-bold">FROM</span> Employee_T e\n<span class="text-indigo-400 font-bold">INNER JOIN</span> Employee_T m <span class="text-indigo-400 font-bold">ON</span> e.ManagerID = m.EmployeeID<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: '3-Table Join: Show OrderID 1001 with its OrderDate, ProductDescription, and OrderedQuantity.',
+            exampleSql: `SELECT o.OrderID, o.OrderDate, p.ProductDescription, ol.OrderedQuantity\nFROM Order_T o\nINNER JOIN OrderLine_T ol ON o.OrderID = ol.OrderID\nINNER JOIN Product_T p ON ol.ProductID = p.ProductID\nWHERE o.OrderID = 1001;`,
+            annotations: [
+              '<strong>Order_T</strong> joins to <strong>OrderLine_T</strong> on OrderID, then <strong>Product_T</strong> joins on ProductID.',
+              'For a <strong>SELF JOIN</strong>, treat Employee_T as two separate copies: <code>e</code> (employee) and <code>m</code> (manager).',
+            ],
+            gotchas: [
+              'In a SELF JOIN, table aliases (e and m) are mandatory—MySQL cannot distinguish the two copies without them.',
+            ],
+            quickRef: `SELECT e.EmployeeName, m.EmployeeName AS ManagerName\nFROM Employee_T e\nINNER JOIN Employee_T m ON e.ManagerID = m.EmployeeID;`,
+            task: 'Using a SELF JOIN on Employee_T, list each employee\'s name (EmployeeName) and their manager\'s name (aliased as ManagerName). Only include employees who have a manager.',
+            hint: 'SELECT e.EmployeeName, m.EmployeeName AS ManagerName FROM Employee_T e INNER JOIN Employee_T m ON e.ManagerID = m.EmployeeID;',
+            solution: `SELECT e.EmployeeName, m.EmployeeName AS ManagerName\nFROM Employee_T e\nINNER JOIN Employee_T m ON e.ManagerID = m.EmployeeID;`,
+            orderMatters: false,
+          },
+        ],
+      },
+      {
+        id: 'm4',
+        title: 'Module 4: Subqueries & Derived Tables',
+        lessons: [
+          {
+            id: 'l4_1',
+            code: '4.1',
+            title: 'Scalar Subqueries in WHERE (Solving Error 1111)',
+            explanation: 'If you try to write WHERE ProductStandardPrice > AVG(ProductStandardPrice), MySQL throws Error 1111 because WHERE cannot evaluate aggregates directly. The fix is a scalar subquery—a nested SELECT inside parentheses that computes the single average value first.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> col1, col2\n<span class="text-indigo-400 font-bold">FROM</span> Table_T\n<span class="text-indigo-400 font-bold">WHERE</span> col2 > (\n  <span class="text-indigo-400 font-bold">SELECT</span> <span class="text-emerald-400">AVG(col2)</span> <span class="text-indigo-400 font-bold">FROM</span> Table_T\n)<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Find the most expensive product(s) using a MAX() scalar subquery.',
+            exampleSql: `SELECT ProductDescription, ProductStandardPrice\nFROM Product_T\nWHERE ProductStandardPrice = (\n  SELECT MAX(ProductStandardPrice)\n  FROM Product_T\n);`,
+            annotations: [
+              'The inner query runs first and returns a single number: <strong>800</strong>.',
+              'The outer query then becomes <code>WHERE ProductStandardPrice = 800</code>.',
+            ],
+            gotchas: [
+              'Never put a semicolon inside the subquery parentheses—only one semicolon at the very end of the outer query.',
+            ],
+            quickRef: `WHERE ProductStandardPrice > (\n  SELECT AVG(ProductStandardPrice) FROM Product_T\n);`,
+            task: 'Display ProductDescription and ProductStandardPrice for all products priced strictly above the average ProductStandardPrice.',
+            hint: 'Use WHERE ProductStandardPrice > (SELECT AVG(ProductStandardPrice) FROM Product_T);',
+            solution: `SELECT ProductDescription, ProductStandardPrice\nFROM Product_T\nWHERE ProductStandardPrice > (\n  SELECT AVG(ProductStandardPrice)\n  FROM Product_T\n);`,
+            orderMatters: false,
+          },
+          {
+            id: 'l4_2',
+            code: '4.2',
+            title: 'IN / NOT IN & Correlated EXISTS Subqueries',
+            explanation: 'When a subquery returns a list of IDs, use IN or NOT IN. Alternatively, a correlated EXISTS subquery checks row-by-row whether at least one matching record exists in another table—stopping as soon as it finds a match.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> c.CustomerName\n<span class="text-indigo-400 font-bold">FROM</span> Customer_T c\n<span class="text-indigo-400 font-bold">WHERE EXISTS</span> (\n  <span class="text-indigo-400 font-bold">SELECT</span> 1 <span class="text-indigo-400 font-bold">FROM</span> Order_T o\n  <span class="text-indigo-400 font-bold">WHERE</span> o.CustomerID = c.CustomerID\n)<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Using IN: Find all products that have been ordered at least once.',
+            exampleSql: `SELECT ProductDescription\nFROM Product_T\nWHERE ProductID IN (\n  SELECT ProductID\n  FROM OrderLine_T\n);`,
+            annotations: [
+              '<strong>IN (...)</strong> checks if ProductID appears anywhere in the list returned by OrderLine_T.',
+              '<strong>EXISTS</strong> is often faster on large tables because it returns TRUE on the very first match.',
+            ],
+            gotchas: [
+              'In a correlated EXISTS subquery, the inner WHERE clause must reference the outer table alias (e.g., o.CustomerID = c.CustomerID).',
+            ],
+            quickRef: `SELECT c.CustomerName\nFROM Customer_T c\nWHERE EXISTS (\n  SELECT 1 FROM Order_T o WHERE o.CustomerID = c.CustomerID\n);`,
+            task: 'List the CustomerName of all customers who have placed at least one order, using a correlated EXISTS subquery.',
+            hint: 'SELECT c.CustomerName FROM Customer_T c WHERE EXISTS (SELECT 1 FROM Order_T o WHERE o.CustomerID = c.CustomerID);',
+            solution: `SELECT c.CustomerName\nFROM Customer_T c\nWHERE EXISTS (\n  SELECT 1\n  FROM Order_T o\n  WHERE o.CustomerID = c.CustomerID\n);`,
+            orderMatters: false,
+          },
+          {
+            id: 'l4_3',
+            code: '4.3',
+            title: 'Derived Tables in FROM (Mandatory Alias)',
+            explanation: 'Sometimes you need to aggregate an aggregate (like finding the highest average price across finishes). You can place a SELECT query inside the FROM clause to create a temporary "derived table", then query that derived table in the outer SELECT.',
+            blueprint: `<span class="text-indigo-400 font-bold">SELECT</span> <span class="text-emerald-400">MAX(AvgPrice)</span> <span class="text-indigo-400 font-bold">AS</span> HighestAvg\n<span class="text-indigo-400 font-bold">FROM</span> (\n  <span class="text-indigo-400 font-bold">SELECT</span> ProductFinish, <span class="text-emerald-400">AVG(ProductStandardPrice)</span> <span class="text-indigo-400 font-bold">AS</span> AvgPrice\n  <span class="text-indigo-400 font-bold">FROM</span> Product_T\n  <span class="text-indigo-400 font-bold">GROUP BY</span> ProductFinish\n) <span class="text-amber-300 font-bold">AS FinishStats</span><span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Count how many finishes have an average price above $300 using a derived table.',
+            exampleSql: `SELECT COUNT(*) AS PremiumFinishCount\nFROM (\n  SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice\n  FROM Product_T\n  GROUP BY ProductFinish\n  HAVING AVG(ProductStandardPrice) > 300\n) AS PremiumFinishes;`,
+            annotations: [
+              'The inner query produces a temporary 2-column table of finishes and their averages.',
+              '<strong>AS PremiumFinishes</strong> gives the derived table its required alias.',
+            ],
+            gotchas: [
+              'MySQL Rule: Every derived table in the FROM clause MUST have its own alias (e.g., AS FinishStats) or MySQL will throw Error 1248.',
+            ],
+            quickRef: `SELECT MAX(AvgPrice) AS HighestFinishAvg\nFROM (\n  SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice\n  FROM Product_T\n  GROUP BY ProductFinish\n) AS FinishStats;`,
+            task: 'Using a derived table in the FROM clause (with an alias), calculate the average ProductStandardPrice per ProductFinish, and return the highest finish average aliased as HighestFinishAvg.',
+            hint: 'SELECT MAX(AvgPrice) AS HighestFinishAvg FROM (SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice FROM Product_T GROUP BY ProductFinish) AS FinishStats;',
+            solution: `SELECT MAX(AvgPrice) AS HighestFinishAvg\nFROM (\n  SELECT ProductFinish, AVG(ProductStandardPrice) AS AvgPrice\n  FROM Product_T\n  GROUP BY ProductFinish\n) AS FinishStats;`,
+            orderMatters: false,
+          },
+        ],
+      },
+      {
+        id: 'm5',
+        title: 'Module 5: DDL & DML Sandbox',
+        lessons: [
+          {
+            id: 'l5_1',
+            code: '5.1',
+            title: 'DDL & DML Free Sandbox',
+            isSandbox: true,
+            explanation: 'DDL (Data Definition Language: CREATE TABLE, ALTER TABLE, DROP TABLE) builds and modifies database structure. DML (Data Manipulation Language: INSERT INTO, UPDATE, DELETE) adds, changes, and removes rows. Try the live example below, then switch to the Sandbox tab to experiment freely!',
+            blueprint: `<span class="text-indigo-400 font-bold">CREATE TABLE</span> ... | <span class="text-indigo-400 font-bold">ALTER TABLE</span> ...\n<span class="text-emerald-400 font-bold">INSERT INTO</span> ... | <span class="text-emerald-400 font-bold">UPDATE</span> ... <span class="text-indigo-400 font-bold">SET</span> ... <span class="text-indigo-400 font-bold">WHERE</span> ... | <span class="text-rose-400 font-bold">DELETE FROM</span> ... <span class="text-indigo-400 font-bold">WHERE</span> ...<span class="text-amber-300 font-bold">;</span>`,
+            exampleCaption: 'Preview all rows currently in Customer_T before modifying them in the Sandbox.',
+            exampleSql: `SELECT * FROM Customer_T;`,
+            annotations: [
+              'Use the <strong>Reset DB</strong> button in the top bar anytime to restore the original 5 ISM 6215 tables.',
+            ],
+            gotchas: [
+              'Always include a WHERE clause with UPDATE and DELETE—omitting WHERE modifies or deletes EVERY row in the table!',
+              'Referential Integrity: ON DELETE RESTRICT blocks deleting a parent with children; CASCADE deletes children; SET NULL clears the FK.',
+            ],
+            quickRef: `INSERT INTO Customer_T (CustomerID, CustomerName, CustomerCity, CustomerState)\nVALUES (7, 'Gator Designs', 'Gainesville', 'FL');`,
+            task: 'Click any DDL/DML snippet below to load it into the editor, run it, and inspect the live changes in the Schema modal.',
+          },
+        ],
+      },
+    ];
+
+    const SANDBOX_SNIPPETS = [
+      { label: 'CREATE TABLE', badge: 'DDL', sql: `CREATE TABLE Supplier_T (\n  SupplierID INT PRIMARY KEY,\n  SupplierName VARCHAR(50) NOT NULL,\n  State CHAR(2)\n);` },
+      { label: 'ALTER TABLE', badge: 'DDL', sql: `ALTER TABLE Customer_T\nADD COLUMN CreditLimit DECIMAL(8,2);` },
+      { label: 'INSERT INTO', badge: 'DML', sql: `INSERT INTO Customer_T (CustomerID, CustomerName, CustomerCity, CustomerState)\nVALUES (7, 'Gator Designs', 'Gainesville', 'FL');` },
+      { label: 'UPDATE Row', badge: 'DML', sql: `UPDATE Product_T\nSET ProductStandardPrice = ProductStandardPrice * 1.05\nWHERE ProductFinish = 'Cherry';` },
+      { label: 'DELETE Row', badge: 'DML', sql: `DELETE FROM Customer_T\nWHERE CustomerID = 6;` },
+      { label: 'SELECT * Check', badge: 'DQL', sql: `SELECT * FROM Customer_T;` },
+    ];
+
+    // Flatten lessons for Next Lesson navigation
+    const ALL_LESSONS = MODULES.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleId: m.id, moduleTitle: m.title })));
+
+    // =========================================================================
+    // 3. STATE & DOM ELEMENTS
+    // =========================================================================
+    let currentLessonId = 'l1_1';
+    let activeTab = 'learn'; // 'learn' | 'practice'
+    let completedIds = new Set();
+    let activeSchemaTable = 'Customer_T';
+
+    const elDesktopNav = document.getElementById('desktop-nav-list');
+    const elMobileNav = document.getElementById('mobile-nav-list');
+    const elMobileDrawer = document.getElementById('mobile-nav-drawer');
+    const elMobileCurrent = document.getElementById('mobile-current-lesson');
+
+    const elLessonModuleBadge = document.getElementById('lesson-module-badge');
+    const elLessonTitle = document.getElementById('lesson-title');
+    const elLessonDoneBadge = document.getElementById('lesson-done-badge');
+
+    const elTabLearn = document.getElementById('tab-learn');
+    const elTabPractice = document.getElementById('tab-practice');
+    const elTabPracticeLabel = document.getElementById('tab-practice-label');
+    const elViewLearn = document.getElementById('view-learn');
+    const elViewPractice = document.getElementById('view-practice');
+
+    const elLearnExplanation = document.getElementById('learn-explanation');
+    const elLearnBlueprint = document.getElementById('learn-blueprint');
+    const elLearnExampleCaption = document.getElementById('learn-example-caption');
+    const elLearnExampleSql = document.getElementById('learn-example-sql');
+    const elLearnAnnotations = document.getElementById('learn-example-annotations');
+    const elLearnOutputWrap = document.getElementById('learn-example-output-wrap');
+    const elLearnOutput = document.getElementById('learn-example-output');
+    const elLearnMeta = document.getElementById('learn-example-meta');
+    const elLearnGotchas = document.getElementById('learn-gotchas');
+    const elBtnGoPracticeText = document.getElementById('btn-go-practice-text');
+
+    const elPracticeTask = document.getElementById('practice-task');
+    const elQuickRefDrawer = document.getElementById('quick-ref-drawer');
+    const elQuickRefContent = document.getElementById('quick-ref-content');
+    const elRefChevron = document.getElementById('ref-chevron');
+    const elHintBox = document.getElementById('hint-box');
+    const elHintText = document.getElementById('hint-text');
+    const elSandboxSnippets = document.getElementById('sandbox-snippets');
+
+    const elSqlInput = document.getElementById('sql-input');
+    const elLintBadge = document.getElementById('lint-badge');
+    const elFeedbackBanner = document.getElementById('feedback-banner');
+    const elResultMeta = document.getElementById('result-meta');
+    const elResultContainer = document.getElementById('result-container');
+    const elNextLessonWrap = document.getElementById('next-lesson-wrap');
+
+    const elSchemaModal = document.getElementById('schema-modal');
+    const elSchemaTabs = document.getElementById('schema-table-tabs');
+    const elSchemaBody = document.getElementById('schema-modal-body');
+
+    // =========================================================================
+    // 4. NAVIGATION & LESSON RENDERING
+    // =========================================================================
+    function buildNavHTML(container, isMobile) {
+      container.innerHTML = '';
+      MODULES.forEach((mod) => {
+        const block = document.createElement('div');
+        block.className = 'rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-900/40';
+
+        const header = document.createElement('div');
+        header.className = 'px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/60';
+        header.textContent = mod.title;
+        block.appendChild(header);
+
+        const list = document.createElement('div');
+        list.className = 'divide-y divide-slate-100 dark:divide-slate-800/70';
+
+        mod.lessons.forEach((lesson) => {
+          const isSelected = lesson.id === currentLessonId;
+          const isDone = completedIds.has(lesson.id);
+          const btn = document.createElement('button');
+          btn.className = `w-full text-left px-3 py-2.5 text-xs flex items-center justify-between gap-2 transition ${
+            isSelected
+              ? 'bg-indigo-600 text-white font-semibold'
+              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+          }`;
+          btn.innerHTML = `
+            <span class="truncate"><span class="font-mono opacity-75 mr-1">${lesson.code}</span> ${lesson.title}</span>
+            ${
+              lesson.isSandbox
+                ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded ${isSelected ? 'bg-white/20 text-white' : 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'}">Lab</span>`
+                : isDone
+                ? `<svg class="w-4 h-4 shrink-0 ${isSelected ? 'text-emerald-200' : 'text-emerald-500'}" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`
+                : `<span class="w-2 h-2 rounded-full shrink-0 ${isSelected ? 'bg-indigo-300' : 'bg-slate-300 dark:bg-slate-700'}"></span>`
+            }
+          `;
+          btn.onclick = () => {
+            selectLesson(lesson.id);
+            if (isMobile) elMobileDrawer.classList.add('hidden');
+          };
+          list.appendChild(btn);
+        });
+
+        block.appendChild(list);
+        container.appendChild(block);
+      });
+    }
+
+    function renderNavs() {
+      buildNavHTML(elDesktopNav, false);
+      buildNavHTML(elMobileNav, true);
+    }
+
+    function getCurrentLesson() {
+      return ALL_LESSONS.find((l) => l.id === currentLessonId);
+    }
+
+    function selectLesson(lessonId) {
+      currentLessonId = lessonId;
+      const lesson = getCurrentLesson();
+
+      // Header
+      elLessonModuleBadge.textContent = lesson.moduleTitle;
+      elLessonTitle.textContent = `Lesson ${lesson.code}: ${lesson.title}`;
+      elMobileCurrent.textContent = `${lesson.code}: ${lesson.title}`;
+      updateDoneBadge();
+
+      // Learn View Content
+      elLearnExplanation.textContent = lesson.explanation;
+      elLearnBlueprint.innerHTML = lesson.blueprint.replace(/\n/g, '<br/>');
+      elLearnExampleCaption.textContent = lesson.exampleCaption;
+      elLearnExampleSql.textContent = lesson.exampleSql;
+      elLearnAnnotations.innerHTML = lesson.annotations
+        .map((a) => `<div class="flex items-start gap-2"><span class="text-indigo-500 font-bold">•</span><span>${a}</span></div>`)
+        .join('');
+      elLearnGotchas.innerHTML = lesson.gotchas.map((g) => `<li>${g}</li>`).join('');
+      elLearnOutputWrap.classList.add('hidden');
+
+      // Practice View Content
+      elPracticeTask.textContent = lesson.task;
+      elQuickRefContent.textContent = lesson.quickRef;
+      elQuickRefDrawer.classList.add('hidden');
+      elRefChevron.classList.remove('rotate-180');
+      elHintBox.classList.add('hidden');
+      elHintText.textContent = lesson.hint || '';
+
+      if (lesson.isSandbox) {
+        elTabPracticeLabel.textContent = 'Free Sandbox';
+        elBtnGoPracticeText.textContent = 'Open Free Sandbox';
+        document.getElementById('btn-check').classList.add('hidden');
+        document.getElementById('btn-hint').classList.add('hidden');
+        document.getElementById('btn-solution').classList.add('hidden');
+        elSandboxSnippets.classList.remove('hidden');
+        elSandboxSnippets.innerHTML = '';
+        SANDBOX_SNIPPETS.forEach((s) => {
+          const b = document.createElement('button');
+          b.className = 'text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:border-indigo-400 transition flex items-center justify-between gap-2';
+          b.innerHTML = `<span class="text-xs font-semibold text-slate-800 dark:text-slate-100">${s.label}</span><span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">${s.badge}</span>`;
+          b.onclick = () => {
+            elSqlInput.value = s.sql;
+            checkLint();
+            elSqlInput.focus();
+          };
+          elSandboxSnippets.appendChild(b);
+        });
+      } else {
+        elTabPracticeLabel.textContent = 'Practice Task';
+        elBtnGoPracticeText.textContent = 'Ready? Go to Practice';
+        document.getElementById('btn-check').classList.remove('hidden');
+        document.getElementById('btn-hint').classList.remove('hidden');
+        document.getElementById('btn-solution').classList.remove('hidden');
+        elSandboxSnippets.classList.add('hidden');
+      }
+
+      // Reset Editor & Output
+      elSqlInput.value = '';
+      elLintBadge.classList.add('hidden');
+      clearFeedback();
+      elResultMeta.textContent = 'Ready';
+      elResultContainer.innerHTML = `<div class="text-xs sm:text-sm text-slate-400 dark:text-slate-500 text-center py-6">Run your query to see the output table here.</div>`;
+      elNextLessonWrap.classList.add('hidden');
+      elNextLessonWrap.classList.remove('flex');
+
+      // ALWAYS default to "1. Learn" tab!
+      switchTab('learn');
+      renderNavs();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      if (tab === 'learn') {
+        elViewLearn.classList.remove('hidden');
+        elViewPractice.classList.add('hidden');
+        elTabLearn.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 bg-indigo-600 text-white shadow-sm';
+        elTabPractice.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60';
+      } else {
+        elViewLearn.classList.add('hidden');
+        elViewPractice.classList.remove('hidden');
+        elTabPractice.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 bg-indigo-600 text-white shadow-sm';
+        elTabLearn.className = 'py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60';
+      }
+    }
+
+    function updateDoneBadge() {
+      if (completedIds.has(currentLessonId)) {
+        elLessonDoneBadge.classList.remove('hidden');
+        elLessonDoneBadge.classList.add('inline-flex');
+      } else {
+        elLessonDoneBadge.classList.add('hidden');
+        elLessonDoneBadge.classList.remove('inline-flex');
+      }
+    }
+
+    function updateProgressUI() {
+      const total = ALL_LESSONS.filter((l) => !l.isSandbox).length;
+      const done = completedIds.size;
+      document.getElementById('progress-text').textContent = `${done}/${total}`;
+      document.getElementById('mobile-progress-pill').textContent = `${done}/${total}`;
+      document.getElementById('progress-bar').style.width = `${Math.round((done / total) * 100)}%`;
+    }
+
+    // =========================================================================
+    // 5. LIVE EXAMPLE & PRACTICE SQL EXECUTION + ISM 6215 DIAGNOSTICS
+    // =========================================================================
+    function runWorkedExample() {
+      const lesson = getCurrentLesson();
+      const cleanSql = lesson.exampleSql.replace(/;+\s*$/, '');
+      try {
+        const res = alasql(cleanSql);
+        elLearnOutputWrap.classList.remove('hidden');
+        elLearnMeta.textContent = `${res.length} row${res.length === 1 ? '' : 's'}`;
+        elLearnOutput.innerHTML = buildHtmlTable(res);
+      } catch (e) {
+        elLearnOutputWrap.classList.remove('hidden');
+        elLearnOutput.innerHTML = `<div class="p-3 text-xs text-rose-500">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function checkLint() {
+      const raw = elSqlInput.value.trim();
+      if (!raw) {
+        elLintBadge.classList.add('hidden');
+        return;
+      }
+      if (!raw.endsWith(';')) {
+        elLintBadge.textContent = 'Tip: End with semicolon (;)';
+        elLintBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300';
+      } else {
+        elLintBadge.textContent = 'Semicolon OK';
+        elLintBadge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+      }
+    }
+
+    function detectIsm6215Errors(sql) {
+      // 1. MySQL Error 1111: Aggregate directly in WHERE
+      const whereMatch = sql.match(/\bWHERE\b([\s\S]*?)(\bGROUP\s+BY\b|\bORDER\s+BY\b|\bHAVING\b|;|$)/i);
+      if (whereMatch) {
+        const withoutSubqueries = whereMatch[1].replace(/\(\s*SELECT[\s\S]*?\)/gi, '');
+        if (/\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(withoutSubqueries)) {
+          return {
+            title: 'MySQL Error 1111: Invalid use of group function',
+            detail: 'Aggregate functions (AVG, SUM, COUNT, MIN, MAX) cannot be used directly inside WHERE. Use HAVING after GROUP BY, or wrap the aggregate in a scalar subquery like WHERE col > (SELECT AVG(col) FROM ...).',
+          };
+        }
+      }
+      // 2. ORDER BY placed before WHERE
+      const orderIdx = sql.search(/\bORDER\s+BY\b/i);
+      const whereIdx = sql.search(/\bWHERE\b/i);
+      if (orderIdx !== -1 && whereIdx !== -1 && orderIdx < whereIdx) {
+        return {
+          title: 'Clause Order Error: ORDER BY before WHERE',
+          detail: 'In SQL, WHERE must come before ORDER BY. Follow: SELECT → FROM → WHERE → GROUP BY → HAVING → ORDER BY;',
+        };
+      }
+      return null;
+    }
+
+    function executeUserSql() {
+      const raw = elSqlInput.value.trim();
+      clearFeedback();
+      if (!raw) {
+        showFeedback('error', 'Empty Query', 'Type a SQL query in the editor first.');
+        return null;
+      }
+
+      const diag = detectIsm6215Errors(raw);
+      if (diag) {
+        showFeedback('error', diag.title, diag.detail);
+        elResultMeta.textContent = 'Diagnostic Error';
+        return null;
+      }
+
+      const cleanSql = raw.replace(/;+\s*$/, '');
+      const t0 = performance.now();
+      try {
+        const res = alasql(cleanSql);
+        const ms = (performance.now() - t0).toFixed(1);
+        if (Array.isArray(res)) {
+          elResultMeta.textContent = `${res.length} row${res.length === 1 ? '' : 's'} • ${ms} ms`;
+          elResultContainer.innerHTML = buildHtmlTable(res);
+          return res;
+        } else {
+          elResultMeta.textContent = `Executed • ${ms} ms`;
+          elResultContainer.innerHTML = `<div class="text-xs text-emerald-600 dark:text-emerald-400 font-mono p-3 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800/50">Statement executed successfully.</div>`;
+          return res;
+        }
+      } catch (err) {
+        let hint = 'Check your SQL syntax, table names (ending in _T), and column names.';
+        if (/does not exist/i.test(err.message)) {
+          hint = 'Table not found—remember ISM 6215 table names end in _T (e.g., Customer_T, Product_T).';
+        }
+        showFeedback('error', 'SQL Error', `${err.message} — ${hint}`);
+        elResultMeta.textContent = 'Error';
+        return null;
+      }
+    }
+
+    function normalizeRows(rows, orderMatters) {
+      const norm = rows.map((r) =>
+        JSON.stringify(
+          Object.values(r).map((v) => {
+            if (v === null || v === undefined) return 'NULL';
+            if (typeof v === 'number') return Number(v.toFixed(2));
+            return String(v).trim();
+          })
+        )
+      );
+      return orderMatters ? norm : norm.sort();
+    }
+
+    function checkAnswer() {
+      const userRes = executeUserSql();
+      if (!Array.isArray(userRes)) return;
+
+      const lesson = getCurrentLesson();
+      if (!lesson || lesson.isSandbox) return;
+
+      const expRes = alasql(lesson.solution.replace(/;+\s*$/, ''));
+      const uNorm = normalizeRows(userRes, lesson.orderMatters);
+      const eNorm = normalizeRows(expRes, lesson.orderMatters);
+
+      const isMatch = uNorm.length === eNorm.length && uNorm.every((v, i) => v === eNorm[i]);
+
+      if (isMatch) {
+        completedIds.add(lesson.id);
+        updateProgressUI();
+        updateDoneBadge();
+        renderNavs();
+        const semiTip = elSqlInput.value.trim().endsWith(';') ? '' : ' (Reminder: end MySQL queries with a semicolon ;)';
+        showFeedback('success', 'Correct! Lesson Complete', `Your query returned the exact expected ${expRes.length} row(s).${semiTip}`);
+        const idx = ALL_LESSONS.findIndex((l) => l.id === currentLessonId);
+        if (idx < ALL_LESSONS.length - 1) {
+          elNextLessonWrap.classList.remove('hidden');
+          elNextLessonWrap.classList.add('flex');
+        }
+      } else {
+        showFeedback(
+          'warning',
+          'Not Quite Right',
+          `Your query returned ${userRes.length} row(s), while the expected answer has ${expRes.length} row(s). Check your selected columns, filter conditions${lesson.orderMatters ? ', and ORDER BY direction' : ''}.`
+        );
+      }
+    }
+
+    // =========================================================================
+    // 6. SCHEMA MODAL (TABLES & LIVE DATA)
+    // =========================================================================
+    function openSchemaModal() {
+      renderSchemaModal();
+      elSchemaModal.classList.remove('hidden');
+      elSchemaModal.classList.add('flex');
+    }
+
+    function renderSchemaModal() {
+      elSchemaTabs.innerHTML = '';
+      SCHEMA_META.forEach((tbl) => {
+        const isActive = tbl.name === activeSchemaTable;
+        const btn = document.createElement('button');
+        btn.className = `px-3 py-1.5 rounded-lg text-xs font-mono font-semibold whitespace-nowrap transition ${
+          isActive
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+        }`;
+        btn.textContent = tbl.name;
+        btn.onclick = () => {
+          activeSchemaTable = tbl.name;
+          renderSchemaModal();
+        };
+        elSchemaTabs.appendChild(btn);
+      });
+
+      const meta = SCHEMA_META.find((t) => t.name === activeSchemaTable);
+      let rows = [];
+      try { rows = alasql(`SELECT * FROM ${meta.name}`); } catch (e) {}
+
+      const colsHtml = meta.columns
+        .map((c) => {
+          let badge = '';
+          if (c.key.includes('PK/FK')) badge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">PK/FK</span>`;
+          else if (c.key === 'PK') badge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">PK</span>`;
+          else if (c.key.startsWith('FK')) badge = `<span class="px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">${c.key}</span>`;
+          return `<div class="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-xs font-mono">
+            <div class="flex items-center gap-2"><span class="font-semibold text-slate-800 dark:text-slate-100">${c.name}</span>${badge}</div>
+            <span class="text-[11px] text-slate-400">${c.type}</span>
+          </div>`;
+        })
+        .join('');
+
+      elSchemaBody.innerHTML = `
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Columns &amp; Keys — ${meta.desc}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${colsHtml}</div>
+        </div>
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Live Sample Rows (${rows.length})</div>
+          <div class="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">${buildHtmlTable(rows)}</div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. UTILITIES & EVENT LISTENERS
+    // =========================================================================
+    function buildHtmlTable(rows) {
+      if (!rows || rows.length === 0) {
+        return `<div class="text-xs text-slate-500 text-center py-5 font-mono">0 rows returned.</div>`;
+      }
+      const cols = Object.keys(rows[0]);
+      let html = `<table class="w-full text-left border-collapse text-xs font-mono"><thead><tr class="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">`;
+      cols.forEach((c) => { html += `<th class="py-2 px-3 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">${escapeHtml(c)}</th>`; });
+      html += `</tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800/70">`;
+      rows.forEach((r) => {
+        html += `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">`;
+        cols.forEach((c) => {
+          const v = r[c];
+          const disp = v === null || v === undefined ? `<span class="italic text-slate-400">NULL</span>` : typeof v === 'number' ? (Number.isInteger(v) ? v : v.toFixed(2)) : escapeHtml(String(v));
+          html += `<td class="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">${disp}</td>`;
+        });
+        html += `</tr>`;
+      });
+      return html + `</tbody></table>`;
+    }
+
+    function showFeedback(type, title, msg) {
+      const styles = {
+        success: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/60',
+        warning: 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/60',
+        error: 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800/60',
+      };
+      elFeedbackBanner.className = `px-4 py-3 text-xs border-b ${styles[type]}`;
+      elFeedbackBanner.innerHTML = `<div class="font-bold mb-0.5">${escapeHtml(title)}</div><div>${escapeHtml(msg)}</div>`;
+    }
+
+    function clearFeedback() { elFeedbackBanner.classList.add('hidden'); }
+    function escapeHtml(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+    // Wire Up Controls
+    elTabLearn.onclick = () => switchTab('learn');
+    elTabPractice.onclick = () => switchTab('practice');
+    document.getElementById('btn-go-practice').onclick = () => {
+      switchTab('practice');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    document.getElementById('btn-run-example').onclick = runWorkedExample;
+
+    document.getElementById('btn-toggle-ref').onclick = () => {
+      elQuickRefDrawer.classList.toggle('hidden');
+      elRefChevron.classList.toggle('rotate-180');
+    };
+
+    document.getElementById('btn-run').onclick = executeUserSql;
+    document.getElementById('btn-check').onclick = checkAnswer;
+    document.getElementById('btn-hint').onclick = () => elHintBox.classList.toggle('hidden');
+    document.getElementById('btn-solution').onclick = () => {
+      const l = getCurrentLesson();
+      if (l && l.solution) { elSqlInput.value = l.solution; checkLint(); }
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      elSqlInput.value = '';
+      elLintBadge.classList.add('hidden');
+      clearFeedback();
+    };
+
+    document.getElementById('btn-next-lesson').onclick = () => {
+      const idx = ALL_LESSONS.findIndex((l) => l.id === currentLessonId);
+      if (idx < ALL_LESSONS.length - 1) selectLesson(ALL_LESSONS[idx + 1].id);
+    };
+
+    document.getElementById('btn-open-nav').onclick = () => elMobileDrawer.classList.remove('hidden');
+    document.getElementById('btn-mobile-lesson-picker').onclick = () => elMobileDrawer.classList.remove('hidden');
+    document.getElementById('btn-close-nav').onclick = () => elMobileDrawer.classList.add('hidden');
+    elMobileDrawer.onclick = (e) => { if (e.target === elMobileDrawer) elMobileDrawer.classList.add('hidden'); };
+
+    document.getElementById('btn-open-schema').onclick = openSchemaModal;
+    document.getElementById('btn-close-schema').onclick = () => {
+      elSchemaModal.classList.add('hidden');
+      elSchemaModal.classList.remove('flex');
+    };
+    elSchemaModal.onclick = (e) => {
+      if (e.target === elSchemaModal) {
+        elSchemaModal.classList.add('hidden');
+        elSchemaModal.classList.remove('flex');
+      }
+    };
+
+    document.getElementById('btn-reset-db').onclick = () => {
+      initDatabase();
+      if (activeTab === 'practice') {
+        showFeedback('success', 'Database Restored', 'All 5 ISM 6215 tables have been reset to their original seed rows.');
+      }
+    };
+
+    document.getElementById('btn-theme').onclick = () => document.documentElement.classList.toggle('dark');
+
+    elSqlInput.addEventListener('input', checkLint);
+    elSqlInput.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        executeUserSql();
+      }
+    });
+
+    // Boot
+    window.addEventListener('DOMContentLoaded', () => {
+      initDatabase();
+      updateProgressUI();
+      selectLesson('l1_1');
+    });
+  </script>
+</body>
+</html>
