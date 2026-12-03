@@ -148,7 +148,7 @@
         </div>
         <h2 id="lessonTitle" class="text-lg sm:text-xl font-bold text-white mb-3"></h2>
 
-        <!-- Step Switcher Tabs (2 tabs for SQL lessons; 3 tabs for Physical Storage lessons) -->
+        <!-- Step Switcher Tabs -->
         <div id="sqlModeTabs" class="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-lg border border-slate-800">
           <button id="tabLearn" class="py-2 px-3 rounded-md text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow">
             <span>1. Learn Concept</span>
@@ -851,7 +851,7 @@
       {
         id: '6.1',
         module: 'Module 6: Physical Database Storage (8 pts)',
-        title: '6.1 Simple Linear Index & Binary Search (Slides 124–133 & Q3)',
+        title: '6.1 Simple Linear Index & Binary Search (Exam 2 Q3)',
         isPhysical: true,
         physType: 'binary-search',
         concept: 'A Simple Linear Index copies search key values into a separate sorted (KeyValue, RecordAddress) table without disturbing the main data file on disk. While binary search makes lookups fast, inserting a new record (e.g., "French 8") requires shifting entire blocks of subsequent index entries down to preserve sort order.\n\nDuring Binary Search, repeatedly inspect the lower-middle position whenever two middle positions exist, counting 1 comparison for every inspected element (including the successful match).',
@@ -861,7 +861,7 @@
       {
         id: '6.2',
         module: 'Module 6: Physical Database Storage (8 pts)',
-        title: '6.2 B-Tree vs. B+-Tree & Cylinder Tracing (Slides 134–143 & Q18)',
+        title: '6.2 B-Tree vs. B+-Tree & Cylinder Tracing (Exam 2 Q18)',
         isPhysical: true,
         physType: 'multilevel-index',
         concept: 'Unlike a B-Tree (where every node holds data pointers), in a B+-Tree ONLY leaf nodes hold data pointers to cylinders/records, and all non-leaf keys are repeated in leaf nodes. Every index node has equal capacity and must remain at least half full. When a cylinder fills up during insertion, records split onto a reserve cylinder and a full leaf index node splits into two half-full nodes.\n\nEach entry label in an index node represents the LARGEST key reachable through its pointer. To locate a search key, scan left-to-right at each level and follow the FIRST pointer whose label is >= SearchKey.',
@@ -871,7 +871,7 @@
       {
         id: '6.3',
         module: 'Module 6: Physical Database Storage (8 pts)',
-        title: '6.3 Hashed Files, Synonyms & Collision Chains (Slides 144–154)',
+        title: '6.3 Hashed Files, Synonyms & Collision Chains',
         isPhysical: true,
         physType: 'hashing',
         concept: 'A Hashed File reserves M primary storage locations (0 to M - 1) plus a separate overflow area, applying division-remainder hashing F(x) = x mod M to compute the home address directly.\n\nWhen two or more distinct keys hash to the same home address (called SYNONYMS—e.g., 186, 436, and 236 all yield remainder 36 when M = 50), a collision occurs. Colliding synonyms are stored in the overflow area and linked via a Synonym Pointer chain ending with -1 (e.g., 36 -> 50 -> 51 -> -1). If excessive collisions degrade speed, the file must be reorganized into a larger space.',
@@ -972,8 +972,10 @@
         return { fatalError: 'Please enter a SQL statement first.', warnings };
       }
 
-      const outerWhereMatch = trimmed.split(/\(\s*SELECT/i)[0];
-      if (/WHERE[\s\S]*?\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(outerWhereMatch)) {
+      // Inspect ONLY the outer WHERE clause (stop before GROUP BY, HAVING, ORDER BY, or subqueries)
+      const beforeSubquery = trimmed.split(/\(\s*SELECT/i)[0];
+      const whereOnlyMatch = beforeSubquery.match(/\bWHERE\b([\s\S]*?)(?:\bGROUP\s+BY\b|\bHAVING\b|\bORDER\s+BY\b|;|$)/i);
+      if (whereOnlyMatch && /\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(whereOnlyMatch[1])) {
         fatalError = 'MySQL Error 1111 (HY000): Invalid use of group function in WHERE clause. Filter row values in WHERE, or filter group aggregates using GROUP BY ... HAVING.';
         return { fatalError, warnings };
       }
@@ -1028,36 +1030,58 @@
         }
       }
 
-      // 2. Rewrite correlated scalar MIN/MAX subqueries (Lesson 4.2) for AlaSQL compatibility
+      // 2. Pre-evaluate non-correlated scalar subqueries inside HAVING (Lesson 5.3 & Exam 2 Q8/Q11)
+      const havingSubMatch = clean.match(
+        /(\bHAVING\b[\s\S]*?(?:>=|<=|<>|!=|=|>|<)\s*)\(\s*(SELECT\s+(?:AVG|SUM|COUNT|MIN|MAX)\s*\([^)]+\)\s+FROM\s+\w+(?:\s+WHERE\s+[^)]+)?)\s*\)/i
+      );
+      if (havingSubMatch) {
+        try {
+          const subRes = alasql(havingSubMatch[2]);
+          if (Array.isArray(subRes) && subRes.length > 0) {
+            const scalarVal = Object.values(subRes[0])[0];
+            if (typeof scalarVal === 'number' && !Number.isNaN(scalarVal)) {
+              clean = clean.replace(havingSubMatch[0], `${havingSubMatch[1]}${scalarVal}`);
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 3. Rewrite correlated scalar MIN/MAX subqueries (Lesson 4.2, with optional table prefixes)
       const corrScalarMatch = clean.match(
-        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*\(\s*SELECT\s+(MIN|MAX)\s*\(\s*(\w+)\.(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
+        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*=\s*\(\s*SELECT\s+(MIN|MAX)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
       );
       if (corrScalarMatch) {
         const [
           , selCols, outerTbl, outerAliasRaw,
-          wOuterAlias, wOuterCol, aggFn,
-          inAggAlias, inAggCol, innerTbl, innerAliasRaw,
+          wOuterAliasRaw, wOuterCol, aggFn,
+          , inAggCol, innerTbl, innerAliasRaw,
           inWhereA1, inWhereC1, inWhereA2, inWhereC2, orderBy
         ] = corrScalarMatch;
         const outerAlias = outerAliasRaw || outerTbl;
         const innerAlias = innerAliasRaw || innerTbl;
+        const wOuterAlias = wOuterAliasRaw || outerAlias;
         const innerGroupCol = inWhereA1.toLowerCase() === innerAlias.toLowerCase() ? inWhereC1 : inWhereC2;
         const outerGroupCol = inWhereA1.toLowerCase() === outerAlias.toLowerCase() ? inWhereC1 : inWhereC2;
 
         clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol}, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub.${innerGroupCol} AND ${wOuterAlias}.${wOuterCol} = _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
       }
 
-      // 3. Rewrite correlated NOT EXISTS anti-joins (Lesson 5.1) for AlaSQL compatibility
+      // 4. Rewrite correlated NOT EXISTS anti-joins (Lesson 5.1 & Exam 2 Q1/Q5 compound AND support)
       const notExistsMatch = clean.match(
-        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+NOT\s+EXISTS\s*\(\s*SELECT\s+(?:\*|1|\w+(?:\.\w+)?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
+        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(?:([\s\S]+?)\s+AND\s+)?NOT\s+EXISTS\s*\(\s*SELECT\s+(?:\*|1|\w+(?:\.\w+)?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)(?:\s+AND\s+([\s\S]+?))?\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
       );
       if (notExistsMatch) {
-        const [, selectCols, outerTbl, outerAliasRaw, innerTbl, innerAliasRaw, a1, c1, a2, c2, orderBy] = notExistsMatch;
+        const [
+          , selectCols, outerTbl, outerAliasRaw, outerExtraCond,
+          innerTbl, innerAliasRaw, a1, c1, a2, c2, innerExtraCond, orderBy
+        ] = notExistsMatch;
         const outerAlias = outerAliasRaw || outerTbl;
         const innerAlias = innerAliasRaw || innerTbl;
         const innerCol = a1.toLowerCase() === innerAlias.toLowerCase() ? c1 : c2;
         const outerCol = a1.toLowerCase() === outerAlias.toLowerCase() ? c1 : c2;
-        clean = `SELECT ${selectCols} FROM ${outerTbl} AS ${outerAlias} WHERE ${outerAlias}.${outerCol} NOT IN (SELECT ${innerCol} FROM ${innerTbl} WHERE ${innerCol} IS NOT NULL)${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+        const outerPrefix = outerExtraCond ? `${outerExtraCond} AND ` : '';
+        const innerSuffix = innerExtraCond ? ` AND ${innerExtraCond}` : '';
+        clean = `SELECT ${selectCols} FROM ${outerTbl} AS ${outerAlias} WHERE ${outerPrefix}${outerAlias}.${outerCol} NOT IN (SELECT ${innerCol} FROM ${innerTbl} AS ${innerAlias} WHERE ${innerCol} IS NOT NULL${innerSuffix})${orderBy ? ' ORDER BY ' + orderBy : ''}`;
       }
 
       return { clean, isNaturalJoin };
@@ -1124,7 +1148,6 @@
       const eKeys = Object.keys(e[0]);
       if (uKeys.length !== eKeys.length) return false;
 
-      // Preserve column order so swapped columns do not falsely pass
       const serializeRowOrdered = (row) => JSON.stringify(Object.values(row));
       const uStr = u.map(serializeRowOrdered);
       const eStr = e.map(serializeRowOrdered);
@@ -1272,7 +1295,6 @@
       }
 
       if (physType === 'hashing') {
-        // Initial practice uses 342 (from Slide 147) so it doesn't repeat the walkthrough's 436
         const key = useDefault ? 342 : (100 + Math.floor(Math.random() * 850));
         const divisor = 50;
         const bucket = key % divisor;
@@ -1364,6 +1386,7 @@
       walkPrevBtn: document.getElementById('walkPrevBtn'),
       walkNextBtn: document.getElementById('walkNextBtn'),
       physPracticeBody: document.getElementById('physPracticeBody'),
+      physShowTraceBtn: document.getElementById('physShowTraceBtn'),
       physFeedbackBanner: document.getElementById('physFeedbackBanner'),
       physNextLessonBtn: document.getElementById('physNextLessonBtn'),
       schemaModal: document.getElementById('schemaModal'),
@@ -1381,6 +1404,7 @@
         els.toggleCheatSheetBtn.classList.add('hidden');
         els.cheatSheetBox.classList.add('hidden');
         els.helperBox.classList.add('hidden');
+        els.physShowTraceBtn.classList.add('hidden');
       } else {
         els.examModeBtn.className = 'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] sm:text-xs font-medium text-slate-300 border border-slate-700 flex items-center gap-1';
         els.examModeIcon.textContent = '🔓';
@@ -1389,6 +1413,7 @@
         els.hintBtn.classList.remove('hidden');
         els.solutionBtn.classList.remove('hidden');
         els.toggleCheatSheetBtn.classList.remove('hidden');
+        els.physShowTraceBtn.classList.remove('hidden');
       }
     }
 
@@ -1944,7 +1969,6 @@
     // =========================================================================
     // 8. EVENT LISTENERS
     // =========================================================================
-    // Support Tab indentation inside SQL Editor
     els.sqlEditor.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -1973,7 +1997,8 @@
 
     document.getElementById('runExampleBtn').addEventListener('click', () => {
       const lesson = LESSONS[state.currentLessonIndex];
-      const res = executeSql(lesson.exampleSql);
+      const createMatch = lesson.exampleSql.match(/CREATE\s+TABLE\s+(\w+)/i);
+      const res = executeSql(lesson.exampleSql, createMatch ? { dropTableBefore: createMatch[1] } : {});
       els.exampleOutputBox.classList.remove('hidden');
       if (res.ok) {
         els.exampleRowCount.textContent = Array.isArray(res.rows) ? `${res.rows.length} row(s)` : 'Executed';
@@ -2170,24 +2195,42 @@
       let msg = '';
 
       if (lesson.physType === 'binary-search') {
-        const a1 = Number(document.getElementById('bsAns1').value);
-        const a2 = Number(document.getElementById('bsAns2').value);
-        isCorrect = (a1 === d.trace1.length && a2 === d.trace2.length);
+        const raw1 = document.getElementById('bsAns1').value.trim();
+        const raw2 = document.getElementById('bsAns2').value.trim();
+        if (!raw1 || !raw2) {
+          els.physFeedbackBanner.classList.remove('hidden');
+          els.physFeedbackBanner.className = 'rounded-lg p-3.5 text-xs sm:text-sm border bg-rose-950/60 border-rose-500/40 text-rose-200';
+          els.physFeedbackBanner.innerHTML = '<strong>Missing Input:</strong> Enter both comparison counts before checking your answer.';
+          return;
+        }
+        isCorrect = (Number(raw1) === d.trace1.length && Number(raw2) === d.trace2.length);
         msg = isCorrect
           ? `Exact match! ${d.t1} takes ${d.trace1.length} comparison(s) and ${d.t2} takes ${d.trace2.length} comparison(s).`
-          : `Not quite. Remember to use the lower-middle index floor((low+high)/2) and count the matching element itself. Click "Show Step-by-Step Solution" or retry.`;
+          : `Not quite. Remember to use the lower-middle index floor((low+high)/2) and count the matching element itself.`;
       } else if (lesson.physType === 'multilevel-index') {
-        const rAns = Number(document.getElementById('idxRootAns').value);
-        const lAns = Number(document.getElementById('idxLeafAns').value);
+        const rRaw = document.getElementById('idxRootAns').value;
+        const lRaw = document.getElementById('idxLeafAns').value;
         const cAns = document.getElementById('idxCylAns').value;
-        isCorrect = (rAns === d.rootLabel && lAns === d.leafLabel && cAns === d.cylinder);
+        if (!rRaw || !lRaw || !cAns) {
+          els.physFeedbackBanner.classList.remove('hidden');
+          els.physFeedbackBanner.className = 'rounded-lg p-3.5 text-xs sm:text-sm border bg-rose-950/60 border-rose-500/40 text-rose-200';
+          els.physFeedbackBanner.innerHTML = '<strong>Missing Selection:</strong> Choose a Root Label, Leaf Label, and Destination Cylinder.';
+          return;
+        }
+        isCorrect = (Number(rRaw) === d.rootLabel && Number(lRaw) === d.leafLabel && cAns === d.cylinder);
         msg = isCorrect
           ? `Spot on! Root ${d.rootLabel} → Leaf ${d.leafLabel} → Cylinder ${d.cylinder}.`
           : `Check your pointer rule: at each level, pick the FIRST label >= ${d.searchKey}.`;
       } else if (lesson.physType === 'hashing') {
-        const bAns = document.getElementById('hashBucketAns').value;
+        const bAns = document.getElementById('hashBucketAns').value.trim();
         const eAns = document.getElementById('hashEndAns').value;
-        isCorrect = (bAns !== '' && Number(bAns) === d.bucket && eAns === '-1');
+        if (!bAns || !eAns) {
+          els.physFeedbackBanner.classList.remove('hidden');
+          els.physFeedbackBanner.className = 'rounded-lg p-3.5 text-xs sm:text-sm border bg-rose-950/60 border-rose-500/40 text-rose-200';
+          els.physFeedbackBanner.innerHTML = '<strong>Missing Input:</strong> Enter the home record location and select the end-of-chain sentinel.';
+          return;
+        }
+        isCorrect = (Number(bAns) === d.bucket && eAns === '-1');
         msg = isCorrect
           ? `Correct! ${d.key} MOD ${d.divisor} = Location ${d.bucket}, and -1 marks the end of a synonym chain.`
           : `Verify ${d.key} MOD ${d.divisor} (remainder of ${d.key} ÷ ${d.divisor}) and check the end-of-chain sentinel (-1) from the Hashed File slides.`;
