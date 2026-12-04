@@ -382,6 +382,10 @@
 
         <!-- PHYSICAL STEP 3: INTERACTIVE PRACTICE -->
         <div id="physPracticeCard" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
+          <div id="examModePhysBanner" class="hidden bg-amber-950/50 border border-amber-500/40 rounded-lg px-3.5 py-2 text-xs text-amber-200">
+            <strong>🔒 Closed-Book Exam Mode Active:</strong> Step-by-step solutions are locked.
+          </div>
+
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Interactive Exam 2 Practice</span>
             <div class="flex items-center gap-2">
@@ -451,6 +455,16 @@
         .replace(/'/g, '&#39;');
     }
 
+    function escapeRegex(str) {
+      return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function formatSqlLiteral(val) {
+      if (val === null || val === undefined) return 'NULL';
+      if (typeof val === 'number') return String(val);
+      return "'" + String(val).replace(/'/g, "''") + "'";
+    }
+
     let toastTimer = null;
     function showToast(message, type = 'info') {
       const toast = document.getElementById('toastBanner');
@@ -513,6 +527,50 @@
       return stmts;
     }
 
+    function splitTopLevelAnd(expr) {
+      const parts = [];
+      let buf = '';
+      let depth = 0;
+      let inStr = false;
+      let i = 0;
+      while (i < expr.length) {
+        const ch = expr[i];
+        if (ch === "'" && (i === 0 || expr[i - 1] !== '\\')) {
+          inStr = !inStr;
+          buf += ch;
+          i++;
+        } else if (!inStr) {
+          if (ch === '(') {
+            depth++;
+            buf += ch;
+            i++;
+          } else if (ch === ')') {
+            depth--;
+            buf += ch;
+            i++;
+          } else if (depth === 0) {
+            const m = expr.slice(i).match(/^\s+AND\s+/i);
+            if (m) {
+              if (buf.trim()) parts.push(buf.trim());
+              buf = '';
+              i += m[0].length;
+              continue;
+            }
+            buf += ch;
+            i++;
+          } else {
+            buf += ch;
+            i++;
+          }
+        } else {
+          buf += ch;
+          i++;
+        }
+      }
+      if (buf.trim()) parts.push(buf.trim());
+      return parts;
+    }
+
     function findBalancedParenEnd(sql, openIdx) {
       let depth = 1;
       let j = openIdx + 1;
@@ -528,6 +586,36 @@
         j++;
       }
       return depth === 0 ? j - 1 : -1;
+    }
+
+    function findTopLevelKeyword(sql, kwPattern, startIdx = 0) {
+      let depth = 0;
+      let inStr = false;
+      const re = new RegExp('^(?:' + kwPattern + ')', 'i');
+      for (let i = startIdx; i < sql.length; i++) {
+        const ch = sql[i];
+        if (ch === "'" && (i === 0 || sql[i - 1] !== '\\')) {
+          inStr = !inStr;
+          continue;
+        }
+        if (!inStr) {
+          if (ch === '(') depth++;
+          else if (ch === ')') depth--;
+          else if (depth === 0 && (i === 0 || !/\w/.test(sql[i - 1]))) {
+            const m = sql.slice(i).match(re);
+            if (m) return { index: i, end: i + m[0].length, match: m[0] };
+          }
+        }
+      }
+      return null;
+    }
+
+    function extractOuterFromSpan(stmt) {
+      const fm = findTopLevelKeyword(stmt, 'FROM\\b', 0);
+      if (!fm) return null;
+      const endM = findTopLevelKeyword(stmt, 'WHERE\\b|GROUP\\s+BY\\b|HAVING\\b|ORDER\\s+BY\\b|LIMIT\\b', fm.end);
+      const end = endM ? endM.index : stmt.length;
+      return { start: fm.end, end, text: stmt.slice(fm.end, end) };
     }
 
     function maskSubqueries(sql) {
@@ -832,9 +920,9 @@
         exampleNote: 'Customers 1001–1004 appear with their OrderIDs (6 rows total), plus Customers 1005 and 1006 appear once each with OrderID = NULL (8 rows total).',
         gotcha: 'If a parent table has 3 rows and a child table has 2 rows matching parent 1 and 1 row matching parent 2 (0 for parent 3), INNER JOIN returns 3 rows while LEFT JOIN returns 4 rows.',
         examHint: 'Maps directly to Exam 2 Q14: Mental Trace Exercise—before running the example above, count how many rows Customer_T has (6) and Order_T has (6), then trace how many unmatched customers add NULL rows (2), giving 8 rows total.',
-        prompt: 'Use a LEFT JOIN from Customer_T (alias C) to Order_T (alias O) to return CustomerID, CustomerName, and OrderID for all customers, sorted by CustomerID ascending.',
-        hint: 'Write FROM Customer_T AS C LEFT JOIN Order_T AS O ON C.CustomerID = O.CustomerID.',
-        solution: `SELECT C.CustomerID, C.CustomerName, O.OrderID\nFROM Customer_T AS C\nLEFT JOIN Order_T AS O ON C.CustomerID = O.CustomerID\nORDER BY C.CustomerID ASC;`
+        prompt: 'Use a LEFT JOIN from Product_T (alias P) to OrderLine_T (alias OL) to return P.ProductID, P.ProductDescription, and OL.OrderID for all products (including unordered products with NULL OrderID), sorted by P.ProductID ascending.',
+        hint: 'Write FROM Product_T AS P LEFT JOIN OrderLine_T AS OL ON P.ProductID = OL.ProductID ORDER BY P.ProductID ASC;',
+        solution: `SELECT P.ProductID, P.ProductDescription, OL.OrderID\nFROM Product_T AS P\nLEFT JOIN OrderLine_T AS OL ON P.ProductID = OL.ProductID\nORDER BY P.ProductID ASC;`
       },
       {
         id: '3.3',
@@ -874,7 +962,7 @@
         blueprint: `SELECT col1, NumericCol\nFROM TableName\nWHERE NumericCol > (SELECT AVG(NumericCol) FROM TableName);`,
         exampleSql: `SELECT EmployeeName, Department, Salary\nFROM Employee_T\nWHERE Salary > (SELECT AVG(Salary) FROM Employee_T)\nORDER BY Salary DESC;`,
         exampleNote: 'The inner query computes the company-wide average salary once ($75,333.33), and the outer query returns employees earning above it.',
-        gotcha: 'Use =, >, or < with a subquery ONLY when the subquery is guaranteed to return a single scalar value. If it returns multiple rows, use IN.',
+        gotcha: 'Use =, >, or < with a subquery ONLY when the subquery is guaranteed to return a single scalar value. If it returns multiple rows, MySQL throws Error 1242—use IN instead.',
         examHint: 'Maps to Exam 2 Q6 (Query B) & Q17b (Query 2): A subquery that does NOT reference any outer table alias is NON-CORRELATED—it evaluates once into a constant or IN-list.',
         prompt: 'List ProductDescription and ProductStandardPrice for all products in Product_T whose price is strictly less than the average ProductStandardPrice of all products. Sort by ProductStandardPrice ascending.',
         hint: 'Use WHERE ProductStandardPrice < (SELECT AVG(ProductStandardPrice) FROM Product_T).',
@@ -920,7 +1008,7 @@
         exampleNote: 'Customers 1005 and 1006 have zero rows in Order_T, so NOT EXISTS evaluates to TRUE and returns them.',
         gotcha: 'Exam 2 Trap: NOT EXISTS is NULL-safe, whereas NOT IN (SELECT FK FROM Child) returns 0 rows if the child column contains even one NULL.',
         examHint: 'Maps directly to Exam 2 Q1 & Q5: In Q1, Renter 1 has Paid=\'Y\' AND Paid=\'N\' (excluded because a \'Y\' row exists), Renter 2 has only Paid=\'N\' (included!), and Renter 3 is filtered out by M.Active=\'Y\'. Always test each outer row one by one!',
-        prompt: 'Return ProductID and ProductDescription for all products in Product_T that have NEVER been ordered in OrderLine_T. Sort by ProductID ascending.',
+        prompt: 'Using NOT EXISTS, return ProductID and ProductDescription for all products in Product_T that have NEVER been ordered in OrderLine_T. Sort by ProductID ascending.',
         hint: 'Use WHERE NOT EXISTS (SELECT * FROM OrderLine_T AS OL WHERE OL.ProductID = P.ProductID).',
         solution: `SELECT P.ProductID, P.ProductDescription\nFROM Product_T AS P\nWHERE NOT EXISTS (\n  SELECT * FROM OrderLine_T AS OL\n  WHERE OL.ProductID = P.ProductID\n)\nORDER BY P.ProductID ASC;`
       },
@@ -934,9 +1022,9 @@
         exampleNote: 'Without DISTINCT, Customers 1001 and 1002 would each appear twice because they each placed 2 orders.',
         gotcha: 'Exam 2 Q9 & Q15: NATURAL JOIN eliminates duplicate join columns automatically; INNER JOIN ... ON does not. Use DISTINCT after SELECT when converting an EXISTS query into an INNER JOIN.',
         examHint: 'Memorize for Exam 2 Q9 & Q15: NATURAL JOIN = 3 columns (shared key deduplicated); INNER JOIN ... ON = 4 columns (shared key appears twice). And adding DISTINCT after SELECT makes INNER JOIN match EXISTS multiplicity.',
-        prompt: 'Using an INNER JOIN between Customer_T (C) and Order_T (O), return each unique CustomerID and CustomerName for customers who have placed at least one order (no duplicates), sorted by CustomerID ascending.',
-        hint: 'Write SELECT DISTINCT C.CustomerID, C.CustomerName FROM Customer_T AS C INNER JOIN Order_T AS O ON C.CustomerID = O.CustomerID ORDER BY C.CustomerID ASC;',
-        solution: `SELECT DISTINCT C.CustomerID, C.CustomerName\nFROM Customer_T AS C\nINNER JOIN Order_T AS O ON C.CustomerID = O.CustomerID\nORDER BY C.CustomerID ASC;`
+        prompt: 'Using an INNER JOIN between Product_T (P) and OrderLine_T (OL), return each unique ProductID and ProductDescription for products that appear in at least one order line (no duplicates), sorted by ProductID ascending.',
+        hint: 'Write SELECT DISTINCT P.ProductID, P.ProductDescription FROM Product_T AS P INNER JOIN OrderLine_T AS OL ON P.ProductID = OL.ProductID ORDER BY P.ProductID ASC;',
+        solution: `SELECT DISTINCT P.ProductID, P.ProductDescription\nFROM Product_T AS P\nINNER JOIN OrderLine_T AS OL ON P.ProductID = OL.ProductID\nORDER BY P.ProductID ASC;`
       },
       {
         id: '5.3',
@@ -1084,6 +1172,25 @@
     // =========================================================================
     // 4. MYSQL DIAGNOSTICS & ALASQL EXECUTION BRIDGE
     // =========================================================================
+    function hasUnaliasedDerivedTable(stmt) {
+      const span = extractOuterFromSpan(stmt);
+      if (!span) return false;
+      const fromClause = span.text;
+      let idx = 0;
+      while (idx < fromClause.length) {
+        const m = fromClause.slice(idx).match(/\(\s*SELECT\b/i);
+        if (!m) break;
+        const openI = idx + m.index;
+        const closeI = findBalancedParenEnd(fromClause, openI);
+        if (closeI === -1) break;
+        const after = fromClause.slice(closeI + 1).trimStart();
+        const aliasM = after.match(/^(?:AS\s+)?(?!WHERE\b|ON\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|JOIN\b|GROUP\b|ORDER\b|HAVING\b)([A-Za-z_]\w*)/i);
+        if (!aliasM) return true;
+        idx = closeI + 1;
+      }
+      return false;
+    }
+
     function analyzeSyntaxDiagnostics(rawSql) {
       const stripped = stripSqlComments(rawSql);
       const warnings = [];
@@ -1100,11 +1207,16 @@
 
       const statements = splitSqlStatements(stripped);
       for (const stmt of statements) {
-        // Inspect ONLY the outer WHERE clause of each statement (subqueries masked)
+        // MySQL Error 1111: aggregate in outer WHERE clause
         const maskedOuter = maskSubqueries(stmt);
         const whereOnlyMatch = maskedOuter.match(/\bWHERE\b([\s\S]*?)(?:\bGROUP\s+BY\b|\bHAVING\b|\bORDER\s+BY\b|$)/i);
         if (whereOnlyMatch && /\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(whereOnlyMatch[1])) {
           fatalError = 'MySQL Error 1111 (HY000): Invalid use of group function in WHERE clause. Filter row values in WHERE, or filter group aggregates using GROUP BY ... HAVING.';
+          return { fatalError, warnings, stripped, statements };
+        }
+        // MySQL Error 1248: derived table in FROM without an alias
+        if (hasUnaliasedDerivedTable(stmt)) {
+          fatalError = 'MySQL Error 1248 (42000): Every derived table in the FROM clause must have its own alias (e.g., AS Avg_T).';
           return { fatalError, warnings, stripped, statements };
         }
         if (/\bORDER_BY\b/i.test(stmt)) {
@@ -1136,6 +1248,218 @@
       return meta ? meta.cols.map(c => c.name) : [];
     }
 
+    function getOuterTableRefs(stmt) {
+      const span = extractOuterFromSpan(stmt);
+      if (!span) return { refs: [], tables: [] };
+      const maskedFrom = maskSubqueries(span.text);
+      const refs = new Set();
+      const tables = [];
+      const re = /(?:^|,|\bJOIN)\s*(\w+)(?:\s+(?:AS\s+)?(?!ON\b|WHERE\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|JOIN\b|GROUP\b|ORDER\b|HAVING\b)(\w+))?/gi;
+      let m;
+      while ((m = re.exec(maskedFrom)) !== null) {
+        const tbl = m[1];
+        const alias = m[2];
+        if (tbl === '__SUBQUERY__') continue;
+        refs.add(tbl.toLowerCase());
+        tables.push(tbl);
+        if (alias) refs.add(alias.toLowerCase());
+      }
+      return { refs: Array.from(refs), tables };
+    }
+
+    function isCorrelatedSubquery(subSql, outerRefs) {
+      const innerInfo = getOuterTableRefs(subSql);
+      const innerSet = new Set(innerInfo.refs);
+      const noStr = subSql.replace(/'[^']*'/g, "''");
+
+      const qualRe = /\b(\w+)\.\w+\b/g;
+      let m;
+      while ((m = qualRe.exec(noStr)) !== null) {
+        const q = m[1].toLowerCase();
+        if (outerRefs.includes(q) && !innerSet.has(q)) return true;
+      }
+
+      // Check self-table correlation when outer uses table name directly and inner uses a distinct alias
+      const innerSpan = extractOuterFromSpan(subSql);
+      if (innerSpan) {
+        const im = innerSpan.text.match(/^\s*(\w+)\s+(?:AS\s+)?(?!WHERE\b|GROUP\b|ORDER\b|HAVING\b)(\w+)/i);
+        if (im) {
+          const itbl = im[1].toLowerCase();
+          const ialias = im[2].toLowerCase();
+          if (itbl !== ialias && outerRefs.includes(itbl)) {
+            if (new RegExp('\\b' + escapeRegex(itbl) + '\\.\\w+\\b', 'i').test(noStr)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function rewriteNaturalJoins(clean) {
+      if (!/\bNATURAL\s+JOIN\b/i.test(clean)) return clean;
+      const span = extractOuterFromSpan(clean);
+      if (!span) return clean;
+      const fromPart = span.text;
+      const firstM = fromPart.match(/^\s*(\w+)(?:\s+(?:AS\s+)?(?!NATURAL\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|WHERE\b|GROUP\b|ORDER\b|HAVING\b|LIMIT\b|ON\b)(\w+))?/i);
+      if (!firstM) return clean;
+
+      const t1 = firstM[1];
+      const a1 = firstM[2] || t1;
+      const acc = [{ tbl: t1, alias: a1, cols: getTableColumns(t1) }];
+      let outFrom = ` ${t1} AS ${a1}`;
+      let pos = firstM[0].length;
+      const njRe = /^\s+NATURAL\s+JOIN\s+(\w+)(?:\s+(?:AS\s+)?(?!NATURAL\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|WHERE\b|GROUP\b|ORDER\b|HAVING\b|LIMIT\b|ON\b)(\w+))?/i;
+
+      while (pos < fromPart.length) {
+        const m = fromPart.slice(pos).match(njRe);
+        if (!m) {
+          outFrom += fromPart.slice(pos);
+          break;
+        }
+        const tn = m[1];
+        const an = m[2] || tn;
+        const colsN = getTableColumns(tn);
+        const onConds = [];
+        const seenCols = new Set();
+        for (const prev of acc) {
+          for (const c of colsN) {
+            if (seenCols.has(c.toLowerCase())) continue;
+            if (prev.cols.some(pc => pc.toLowerCase() === c.toLowerCase())) {
+              onConds.push(`${prev.alias}.${c} = ${an}.${c}`);
+              seenCols.add(c.toLowerCase());
+            }
+          }
+        }
+        outFrom += onConds.length
+          ? ` INNER JOIN ${tn} AS ${an} ON ${onConds.join(' AND ')}`
+          : ` CROSS JOIN ${tn} AS ${an}`;
+        acc.push({ tbl: tn, alias: an, cols: colsN });
+        pos += m[0].length;
+      }
+
+      const tail = clean.slice(span.end).trimStart();
+      return clean.slice(0, span.start) + outFrom + (tail ? ' ' + tail : '');
+    }
+
+    function rewriteDerivedScalarTables(clean) {
+      const span = extractOuterFromSpan(clean);
+      if (!span) return clean;
+      const fromPart = span.text;
+      const m = fromPart.match(/\(\s*SELECT\b/i);
+      if (!m) return clean;
+
+      const openI = m.index;
+      const closeI = findBalancedParenEnd(fromPart, openI);
+      if (closeI === -1) return clean;
+
+      const subSql = fromPart.slice(openI + 1, closeI).trim();
+      if (/\bGROUP\s+BY\b/i.test(subSql)) return clean;
+
+      const afterSub = fromPart.slice(closeI + 1);
+      const aliasM = afterSub.match(/^\s*(?:AS\s+)?([A-Za-z_]\w*)/i);
+      if (!aliasM) return clean;
+      const tblAlias = aliasM[1];
+
+      let subRows;
+      try {
+        subRows = alasql(subSql);
+      } catch (e) {
+        return clean;
+      }
+      if (!Array.isArray(subRows) || subRows.length !== 1 || !subRows[0] || typeof subRows[0] !== 'object') {
+        return clean;
+      }
+      const entries = Object.entries(subRows[0]);
+      if (entries.length !== 1) return clean;
+      const [colAlias, rawVal] = entries[0];
+      const sqlVal = formatSqlLiteral(rawVal);
+
+      const beforeSub = fromPart.slice(0, openI);
+      const restAfterAlias = afterSub.slice(aliasM[0].length);
+      let newFrom = null;
+      if (/(?:,|\bCROSS\s+JOIN)\s*$/i.test(beforeSub)) {
+        newFrom = beforeSub.replace(/(?:,|\bCROSS\s+JOIN)\s*$/i, '') + restAfterAlias;
+      } else if (/^\s*,/.test(restAfterAlias)) {
+        newFrom = beforeSub + restAfterAlias.replace(/^\s*,/, '');
+      } else if (/^\s*CROSS\s+JOIN\b/i.test(restAfterAlias)) {
+        newFrom = beforeSub + restAfterAlias.replace(/^\s*CROSS\s+JOIN\b/i, '');
+      } else {
+        return clean;
+      }
+
+      const rebuilt = clean.slice(0, span.start) + newFrom + clean.slice(span.end);
+      const newSpan = extractOuterFromSpan(rebuilt);
+      if (!newSpan) return clean;
+
+      const otherTables = getOuterTableRefs(rebuilt).tables;
+      const colCollides = otherTables.some(t =>
+        getTableColumns(t).some(c => c.toLowerCase() === colAlias.toLowerCase())
+      );
+
+      let selPart = rebuilt.slice(0, newSpan.start);
+      let afterSel = rebuilt.slice(newSpan.start);
+
+      const qualPart = colCollides
+        ? escapeRegex(tblAlias) + '\\.'
+        : '(?:' + escapeRegex(tblAlias) + '\\.)?';
+
+      const selPat = new RegExp('(^|[^.\\w])' + qualPart + escapeRegex(colAlias) + '\\b(\\s+AS\\s+\\w+)?', 'gi');
+      selPart = selPart.replace(selPat, (_, lead, asPart) =>
+        asPart ? `${lead}${sqlVal}${asPart}` : `${lead}${sqlVal} AS ${colAlias}`
+      );
+
+      const afterPat = new RegExp('(^|[^.\\w])' + qualPart + escapeRegex(colAlias) + '\\b', 'gi');
+      afterSel = afterSel.replace(afterPat, (_, lead) => `${lead}${sqlVal}`);
+
+      return selPart + afterSel;
+    }
+
+    function preEvaluateNonCorrelatedScalars(clean) {
+      const span = extractOuterFromSpan(clean);
+      if (!span) return clean;
+      const outerRefs = getOuterTableRefs(clean).refs;
+      let current = clean;
+      let pos = span.end;
+      let guard = 0;
+
+      while (guard++ < 6 && pos < current.length) {
+        const m = current.slice(pos).match(/\(\s*SELECT\b/i);
+        if (!m) break;
+        const openI = pos + m.index;
+        const closeI = findBalancedParenEnd(current, openI);
+        if (closeI === -1) break;
+
+        const beforeStr = current.slice(0, openI).trimEnd();
+        if (/\b(IN|EXISTS|ANY|ALL|SOME)\s*$/i.test(beforeStr)) {
+          pos = closeI + 1;
+          continue;
+        }
+        const afterStr = current.slice(closeI + 1).trimStart();
+        const isScalarCtx = /(?:>=|<=|<>|!=|=|>|<)\s*$/.test(beforeStr) || /^(?:>=|<=|<>|!=|=|>|<)/.test(afterStr);
+        if (!isScalarCtx) {
+          pos = closeI + 1;
+          continue;
+        }
+
+        const subSql = current.slice(openI + 1, closeI).trim();
+        if (isCorrelatedSubquery(subSql, outerRefs)) {
+          pos = closeI + 1;
+          continue;
+        }
+
+        const subRes = alasql(subSql);
+        if (Array.isArray(subRes) && subRes.length > 1) {
+          throw new Error('MySQL Error 1242 (21000): Subquery returns more than 1 row. Use IN instead of = when a subquery returns multiple rows.');
+        }
+        const val = (Array.isArray(subRes) && subRes.length === 1 && subRes[0])
+          ? Object.values(subRes[0])[0]
+          : null;
+        const lit = formatSqlLiteral(val);
+        current = current.slice(0, openI) + lit + current.slice(closeI + 1);
+        pos = openI + lit.length;
+      }
+      return current;
+    }
+
     function rewriteExistsSubqueries(clean) {
       let current = clean;
       let guard = 0;
@@ -1162,7 +1486,7 @@
         const innerAlias = im[2] || innerTbl;
         const innerWhere = im[3];
 
-        const parts = innerWhere.split(/\s+AND\s+/i).map(p => p.trim());
+        const parts = splitTopLevelAnd(innerWhere);
         let corrIdx = -1;
         let outerCol = null;
         let innerCol = null;
@@ -1194,9 +1518,32 @@
 
         const otherParts = parts.filter((_, idx) => idx !== corrIdx);
         const extraClause = otherParts.length ? ` AND ${otherParts.join(' AND ')}` : '';
-        const op = isNot ? 'NOT IN' : 'IN';
         const innerFrom = innerAlias.toLowerCase() !== innerTbl.toLowerCase() ? `${innerTbl} AS ${innerAlias}` : innerTbl;
-        const replacement = `${outerAlias}.${outerCol} ${op} (SELECT ${innerCol} FROM ${innerFrom} WHERE ${innerCol} IS NOT NULL${extraClause})`;
+        const innerKeySql = `SELECT ${innerCol} FROM ${innerFrom} WHERE ${innerCol} IS NOT NULL${extraClause}`;
+
+        let replacement = '';
+        try {
+          const innerRows = alasql(innerKeySql);
+          const uniqueVals = Array.from(new Set(
+            (Array.isArray(innerRows) ? innerRows : [])
+              .map(r => Object.values(r)[0])
+              .filter(v => v !== null && v !== undefined)
+          ));
+          if (uniqueVals.length === 0) {
+            replacement = isNot ? '(1 = 1)' : '(1 = 0)';
+          } else {
+            const listSql = uniqueVals.map(formatSqlLiteral).join(', ');
+            replacement = isNot
+              ? `(${outerAlias}.${outerCol} IS NULL OR ${outerAlias}.${outerCol} NOT IN (${listSql}))`
+              : `${outerAlias}.${outerCol} IN (${listSql})`;
+          }
+        } catch (e) {
+          const op = isNot ? 'NOT IN' : 'IN';
+          replacement = isNot
+            ? `(${outerAlias}.${outerCol} IS NULL OR ${outerAlias}.${outerCol} ${op} (${innerKeySql}))`
+            : `${outerAlias}.${outerCol} ${op} (${innerKeySql})`;
+        }
+
         current = outerBefore + replacement + outerAfter;
       }
       return current;
@@ -1213,75 +1560,59 @@
 
       const isNaturalJoin = /\bNATURAL\s+JOIN\b/i.test(clean);
 
-      // 1. Rewrite NATURAL JOIN so AlaSQL joins on shared column names instead of Cartesian product
+      // 1. Rewrite NATURAL JOIN (including chained joins)
       if (isNaturalJoin) {
-        const natMatch = clean.match(
-          /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!NATURAL\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|WHERE\b|ORDER\b|GROUP\b|HAVING\b|LIMIT\b|ON\b)(\w+))?\s+NATURAL\s+JOIN\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b|ORDER\b|GROUP\b|HAVING\b|LIMIT\b|INNER\b|LEFT\b|RIGHT\b|NATURAL\b|JOIN\b|ON\b)(\w+))?([\s\S]*)$/i
-        );
-        if (natMatch) {
-          const [, selCols, t1, a1Raw, t2, a2Raw, rest] = natMatch;
-          const a1 = a1Raw || t1;
-          const a2 = a2Raw || t2;
-          const cols1 = getTableColumns(t1);
-          const cols2 = getTableColumns(t2);
-          const shared = cols1.filter(c1 => cols2.some(c2 => c2.toLowerCase() === c1.toLowerCase()));
-          if (shared.length > 0) {
-            const onCond = shared.map(c => `${a1}.${c} = ${a2}.${c}`).join(' AND ');
-            clean = `SELECT ${selCols} FROM ${t1} AS ${a1} INNER JOIN ${t2} AS ${a2} ON ${onCond}${rest}`;
-          }
-        }
+        clean = rewriteNaturalJoins(clean);
       }
 
-      // 2. Pre-evaluate non-correlated scalar subqueries inside HAVING using balanced parentheses
-      const havingStart = clean.match(/\bHAVING\b[\s\S]*?(?:>=|<=|<>|!=|=|>|<)\s*\(/i);
-      if (havingStart) {
-        const openIdx = havingStart.index + havingStart[0].length - 1;
-        const closeIdx = findBalancedParenEnd(clean, openIdx);
-        if (closeIdx !== -1) {
-          const subSql = clean.slice(openIdx + 1, closeIdx).trim();
-          if (/^SELECT\s+(?:AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(subSql)) {
-            try {
-              const subRes = alasql(subSql);
-              if (Array.isArray(subRes) && subRes.length > 0) {
-                const scalarVal = Object.values(subRes[0])[0];
-                if (typeof scalarVal === 'number' && !Number.isNaN(scalarVal)) {
-                  clean = clean.slice(0, openIdx) + String(scalarVal) + clean.slice(closeIdx + 1);
-                }
-              }
-            } catch (e) {}
-          }
-        }
+      // 2. Pre-evaluate single-row scalar derived tables in FROM (Lesson 4.3)
+      if (/\bFROM\b/i.test(clean) && /\(\s*SELECT\b/i.test(clean)) {
+        clean = rewriteDerivedScalarTables(clean);
       }
 
-      // 3. Rewrite correlated scalar aggregate subqueries (Lesson 4.2 & Exam 2 Q6 Query A)
+      // 3. Pre-evaluate non-correlated scalar subqueries in WHERE & HAVING (Lessons 4.1 & 5.3)
+      if (/\(\s*SELECT\b/i.test(clean)) {
+        clean = preEvaluateNonCorrelatedScalars(clean);
+      }
+
+      // 4. Rewrite correlated scalar aggregate subqueries (Lesson 4.2 & Exam 2 Q6 Query A)
       const corrScalarMatch = clean.match(
-        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*\(\s*SELECT\s+(MIN|MAX|AVG|SUM|COUNT)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*=\s*(?:(\w+)\.)?(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
+        /^SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:([\s\S]+?)\s+AND\s+)?(?:(\w+)\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*\(\s*SELECT\s+(MIN|MAX|AVG|SUM|COUNT)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([\s\S]+?)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
       );
       if (corrScalarMatch) {
         const [
-          , selCols, outerTbl, outerAliasRaw,
+          , selCols, outerTbl, outerAliasRaw, outerExtraCond,
           wOuterAliasRaw, wOuterCol, op, aggFn,
-          , inAggCol, innerTbl, innerAliasRaw,
-          inA1, inC1, inA2, inC2, orderBy
+          , inAggCol, innerTbl, innerAliasRaw, innerWhere, orderBy
         ] = corrScalarMatch;
         const outerAlias = outerAliasRaw || outerTbl;
         const innerAlias = innerAliasRaw || innerTbl;
         const wOuterAlias = wOuterAliasRaw || outerAlias;
 
+        const parts = splitTopLevelAnd(innerWhere);
+        let corrIdx = -1;
         let outerGroupCol = null;
         let innerGroupCol = null;
-        if (inA1 && inA1.toLowerCase() === outerAlias.toLowerCase() && (!inA2 || inA2.toLowerCase() === innerAlias.toLowerCase())) {
-          outerGroupCol = inC1; innerGroupCol = inC2;
-        } else if (inA2 && inA2.toLowerCase() === outerAlias.toLowerCase() && (!inA1 || inA1.toLowerCase() === innerAlias.toLowerCase())) {
-          outerGroupCol = inC2; innerGroupCol = inC1;
+        for (let i = 0; i < parts.length; i++) {
+          const eq = parts[i].match(/^(?:(\w+)\.)?(\w+)\s*=\s*(?:(\w+)\.)?(\w+)$/);
+          if (!eq) continue;
+          const [, a1, c1, a2, c2] = eq;
+          if (a1 && a1.toLowerCase() === outerAlias.toLowerCase() && (!a2 || a2.toLowerCase() === innerAlias.toLowerCase())) {
+            outerGroupCol = c1; innerGroupCol = c2; corrIdx = i; break;
+          } else if (a2 && a2.toLowerCase() === outerAlias.toLowerCase() && (!a1 || a1.toLowerCase() === innerAlias.toLowerCase())) {
+            outerGroupCol = c2; innerGroupCol = c1; corrIdx = i; break;
+          }
         }
 
-        if (outerGroupCol && innerGroupCol) {
-          clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol} AS _corr_grp, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub._corr_grp WHERE ${wOuterAlias}.${wOuterCol} ${op} _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+        if (corrIdx !== -1) {
+          const otherInner = parts.filter((_, idx) => idx !== corrIdx);
+          const innerExtraWhere = otherInner.length ? ` WHERE ${otherInner.join(' AND ')}` : '';
+          const outerPrefix = outerExtraCond ? `${outerExtraCond} AND ` : '';
+          clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol} AS _corr_grp, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl}${innerExtraWhere} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub._corr_grp WHERE ${outerPrefix}${wOuterAlias}.${wOuterCol} ${op} _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
         }
       }
 
-      // 4. Rewrite correlated EXISTS & NOT EXISTS subqueries (Slide 251, Lesson 5.1, Exam 2 Q1/Q5/Q15)
+      // 5. Rewrite correlated EXISTS & NOT EXISTS subqueries (Slide 251, Lesson 5.1, Exam 2 Q1/Q5/Q15)
       if (/\bEXISTS\s*\(/i.test(clean)) {
         clean = rewriteExistsSubqueries(clean);
       }
@@ -1386,7 +1717,7 @@
             if (seenNonNull) nullAfterNonNull = true;
             continue;
           }
-          if (nullAfterNonNull) return false; // Disallow NULLs interleaved between non-null values
+          if (nullAfterNonNull) return false;
           seenNonNull = true;
           if (lastNonNull !== null) {
             let cmp = 0;
@@ -1403,7 +1734,6 @@
         return true;
       }
 
-      // Fallback strict order check if sort column is not projected
       return JSON.stringify(u.map(r => JSON.stringify(r))) === JSON.stringify(e.map(r => JSON.stringify(r)));
     }
 
@@ -1590,6 +1920,7 @@
       examModeIcon: document.getElementById('examModeIcon'),
       examModeLabel: document.getElementById('examModeLabel'),
       examModeActiveBanner: document.getElementById('examModeActiveBanner'),
+      examModePhysBanner: document.getElementById('examModePhysBanner'),
       desktopCurriculum: document.getElementById('desktopCurriculum'),
       mobileCurriculum: document.getElementById('mobileCurriculum'),
       mobileDrawerOverlay: document.getElementById('mobileDrawerOverlay'),
@@ -1654,6 +1985,7 @@
         els.examModeIcon.textContent = '🔒';
         els.examModeLabel.textContent = 'Exam Mode';
         els.examModeActiveBanner.classList.remove('hidden');
+        els.examModePhysBanner.classList.remove('hidden');
         els.hintBtn.classList.add('hidden');
         els.solutionBtn.classList.add('hidden');
         els.toggleCheatSheetBtn.classList.add('hidden');
@@ -1665,6 +1997,7 @@
         els.examModeIcon.textContent = '🔓';
         els.examModeLabel.textContent = 'Study Mode';
         els.examModeActiveBanner.classList.add('hidden');
+        els.examModePhysBanner.classList.add('hidden');
         els.hintBtn.classList.remove('hidden');
         els.solutionBtn.classList.remove('hidden');
         els.toggleCheatSheetBtn.classList.remove('hidden');
@@ -2364,8 +2697,12 @@
         showFeedback('error', 'Use a Derived Table in FROM', 'Place the AVG(Salary) subquery inside the FROM clause with alias AS Avg_T.', userRes.warnings);
         return;
       }
+      if (lesson.id === '5.1' && !/\bNOT\s+EXISTS\b/i.test(strippedSql)) {
+        showFeedback('error', 'Use NOT EXISTS', 'Use WHERE NOT EXISTS with a correlated subquery on OrderLine_T to practice anti-join evaluation for Exam 2 Q1 & Q5.', userRes.warnings);
+        return;
+      }
       if (lesson.id === '5.2' && (!/\bDISTINCT\b/i.test(strippedSql) || !/\bJOIN\b/i.test(strippedSql) || /\b(LEFT|RIGHT|OUTER|NATURAL|CROSS)\s+JOIN\b/i.test(strippedSql))) {
-        showFeedback('error', 'Use INNER JOIN + DISTINCT', 'Combine INNER JOIN between Customer_T and Order_T with SELECT DISTINCT to eliminate duplicate customer rows.', userRes.warnings);
+        showFeedback('error', 'Use INNER JOIN + DISTINCT', 'Combine INNER JOIN between Product_T and OrderLine_T with SELECT DISTINCT to eliminate duplicate product rows.', userRes.warnings);
         return;
       }
 
