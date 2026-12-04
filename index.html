@@ -51,6 +51,9 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500/30">
 
+  <!-- Global Toast Notification -->
+  <div id="toastBanner" class="fixed bottom-4 right-4 z-50 hidden max-w-sm rounded-xl px-4 py-3 text-xs font-medium shadow-2xl border transition-all"></div>
+
   <!-- Top Navigation Bar -->
   <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
     <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
@@ -437,11 +440,129 @@
 
   <script>
     // =========================================================================
+    // 0. UTILITIES (HTML Escaping, Toast, Balanced-Paren & Multi-Stmt Parsers)
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const toast = document.getElementById('toastBanner');
+      if (!toast) return;
+      const styles = type === 'error'
+        ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+        : type === 'success'
+          ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
+          : 'bg-slate-900/95 border-indigo-500/50 text-indigo-100';
+      toast.className = `fixed bottom-4 right-4 z-50 max-w-sm rounded-xl px-4 py-3 text-xs font-medium shadow-2xl border transition-all ${styles}`;
+      toast.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+    }
+
+    function stripSqlComments(sql) {
+      let out = '';
+      let i = 0;
+      let inStr = false;
+      while (i < sql.length) {
+        const ch = sql[i];
+        if (ch === "'" && (i === 0 || sql[i - 1] !== '\\')) {
+          inStr = !inStr;
+          out += ch;
+          i++;
+        } else if (!inStr && ch === '-' && sql[i + 1] === '-') {
+          while (i < sql.length && sql[i] !== '\n') i++;
+        } else if (!inStr && ch === '/' && sql[i + 1] === '*') {
+          i += 2;
+          while (i + 1 < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+          i += 2;
+        } else {
+          out += ch;
+          i++;
+        }
+      }
+      return out.trim();
+    }
+
+    function splitSqlStatements(sql) {
+      const stmts = [];
+      let buf = '';
+      let inStr = false;
+      for (let i = 0; i < sql.length; i++) {
+        const ch = sql[i];
+        if (ch === "'" && (i === 0 || sql[i - 1] !== '\\')) {
+          inStr = !inStr;
+          buf += ch;
+        } else if (!inStr && ch === ';') {
+          const part = buf.trim();
+          if (part) stmts.push(part);
+          buf = '';
+        } else {
+          buf += ch;
+        }
+      }
+      const tail = buf.trim();
+      if (tail) stmts.push(tail);
+      return stmts;
+    }
+
+    function findBalancedParenEnd(sql, openIdx) {
+      let depth = 1;
+      let j = openIdx + 1;
+      let inStr = false;
+      while (j < sql.length && depth > 0) {
+        const ch = sql[j];
+        if (ch === "'" && sql[j - 1] !== '\\') {
+          inStr = !inStr;
+        } else if (!inStr) {
+          if (ch === '(') depth++;
+          else if (ch === ')') depth--;
+        }
+        j++;
+      }
+      return depth === 0 ? j - 1 : -1;
+    }
+
+    function maskSubqueries(sql) {
+      let out = '';
+      let i = 0;
+      let inStr = false;
+      while (i < sql.length) {
+        const ch = sql[i];
+        if (ch === "'" && (i === 0 || sql[i - 1] !== '\\')) {
+          inStr = !inStr;
+          out += ch;
+          i++;
+        } else if (!inStr && ch === '(' && /^\(\s*SELECT\b/i.test(sql.slice(i))) {
+          const endIdx = findBalancedParenEnd(sql, i);
+          if (endIdx !== -1) {
+            out += '(__SUBQUERY__)';
+            i = endIdx + 1;
+            continue;
+          }
+          out += ch;
+          i++;
+        } else {
+          out += ch;
+          i++;
+        }
+      }
+      return out;
+    }
+
+    // =========================================================================
     // 1. DATABASE INITIALIZATION (UF ISM 6215 Pine Valley Furniture Schema)
     // =========================================================================
     function initDatabase() {
       if (typeof alasql === 'undefined') {
-        console.error('AlaSQL library failed to load.');
+        showToast('SQL engine failed to load. Check internet connection and reload.', 'error');
         return false;
       }
       alasql('DROP DATABASE IF EXISTS ism6215_db;');
@@ -619,8 +740,8 @@
         title: '1.2 Eliminating Duplicates with DISTINCT',
         concept: 'When querying non-key columns, duplicate values often appear across rows. Adding DISTINCT immediately after SELECT removes duplicate rows from the output set. You can combine multiple conditions in WHERE using AND, OR, and IN.',
         blueprint: `SELECT DISTINCT column1\nFROM TableName\nWHERE column2 IN ('Val1', 'Val2')\nORDER BY column1 ASC;`,
-        exampleSql: `SELECT DISTINCT CustomerID\nFROM Order_T\nWHERE OrderDate >= '2026-10-22'\nORDER BY CustomerID ASC;`,
-        exampleNote: 'Even though Customer 1002 placed an order on Oct 24 and Customer 1001 on Oct 22, DISTINCT ensures each qualifying ID appears only once.',
+        exampleSql: `SELECT DISTINCT CustomerID\nFROM Order_T\nWHERE OrderDate >= '2026-10-21'\nORDER BY CustomerID ASC;`,
+        exampleNote: 'Customers 1001 and 1002 each placed two orders on or after Oct 21 (6 matching rows total), and DISTINCT collapses the output to the 4 unique CustomerIDs.',
         gotcha: 'Place DISTINCT right after SELECT—never inside column parentheses unless inside an aggregate like COUNT(DISTINCT col).',
         examHint: 'Maps directly to Exam 2 Q16b ("Return each renter who rented on or after..., once"): Whenever an exam prompt says "once", "unique", or "without duplicates", your SELECT clause must start with SELECT DISTINCT.',
         prompt: 'Return each unique ProductFinish in Product_T (no duplicates), sorted alphabetically in ascending order.',
@@ -637,7 +758,7 @@
         exampleNote: 'AS SalePrice gives the calculated expression a clean header in the result table.',
         gotcha: 'Do not use a column alias created in SELECT inside the WHERE clause of the same query—SQL evaluates WHERE before SELECT.',
         examHint: 'Maps to Exam 2 Q16c: Notice how Section B supplies "... AS TotalCharge" at the end of the SELECT line—meaning your blank only needs the arithmetic expression (e.g., SUM(I.DaysRented * E.DailyRate)) without repeating AS TotalCharge.',
-        prompt: 'For all products with ProductFinish = \'Natural Ash\', return ProductDescription, ProductStandardPrice, and a calculated column named IncreasedPrice equal to ProductStandardPrice * 1.10.',
+        prompt: 'For all products in Product_T with ProductFinish = \'Natural Ash\', return ProductDescription, ProductStandardPrice, and a calculated column named IncreasedPrice equal to ProductStandardPrice * 1.10.',
         hint: 'Multiply ProductStandardPrice by 1.10 in SELECT and alias it with AS IncreasedPrice.',
         solution: `SELECT ProductDescription, ProductStandardPrice,\n       ProductStandardPrice * 1.10 AS IncreasedPrice\nFROM Product_T\nWHERE ProductFinish = 'Natural Ash';`
       },
@@ -653,7 +774,7 @@
         exampleNote: 'Without a GROUP BY clause, aggregate functions collapse the entire filtered table into one summary row.',
         gotcha: 'Never mix an ungrouped non-aggregate column (like ProductDescription) with an aggregate (like AVG(Price)) unless that column is in GROUP BY.',
         examHint: 'Maps to Exam 2 Q17a: When asked to count rows matching a status (e.g., Status = \'Active\'), filter WHERE Status = \'Active\' first, then use COUNT(*) in SELECT.',
-        prompt: 'Calculate the total quantity of items ordered across all rows in OrderLine_T as TotalUnits, and the total number of line-item rows as LineCount.',
+        prompt: 'Calculate the total quantity of items ordered (SUM of OrderedQuantity) across all rows in OrderLine_T as TotalUnits, and the total number of line-item rows as LineCount.',
         hint: 'Use SUM(OrderedQuantity) AS TotalUnits and COUNT(*) AS LineCount from OrderLine_T.',
         solution: `SELECT SUM(OrderedQuantity) AS TotalUnits,\n       COUNT(*) AS LineCount\nFROM OrderLine_T;`
       },
@@ -725,7 +846,7 @@
         exampleNote: 'Multiplying OrderedQuantity by ProductStandardPrice computes each line revenue before SUM aggregates by OrderID.',
         gotcha: 'In MySQL, write ORDER BY with a space—never ORDER_BY with an underscore.',
         examHint: 'Maps directly to Exam 2 Q16c: Notice how Q16c joins RentalItem_T AS I and Equipment_T AS E to compute SUM(I.DaysRented * E.DailyRate) grouped by I.RentalID.',
-        prompt: 'Join Order_T (O), OrderLine_T (OL), and Product_T (P) to return CustomerID and the total dollar spend per customer aliased as TotalSpend. Sort by TotalSpend descending.',
+        prompt: 'Join Order_T (O), OrderLine_T (OL), and Product_T (P) to return CustomerID and the total dollar spend per customer (SUM of OrderedQuantity * ProductStandardPrice) aliased as TotalSpend. Sort by TotalSpend descending.',
         hint: 'Join O to OL on OrderID, OL to P on ProductID, GROUP BY O.CustomerID, and compute SUM(OL.OrderedQuantity * P.ProductStandardPrice).',
         solution: `SELECT O.CustomerID,\n       SUM(OL.OrderedQuantity * P.ProductStandardPrice) AS TotalSpend\nFROM Order_T AS O\nINNER JOIN OrderLine_T AS OL ON O.OrderID = OL.OrderID\nINNER JOIN Product_T AS P ON OL.ProductID = P.ProductID\nGROUP BY O.CustomerID\nORDER BY TotalSpend DESC;`
       },
@@ -739,7 +860,7 @@
         exampleNote: 'Alias E represents the subordinate row and alias M represents the manager row. Top-level executive Robert Lewis (ManagerID IS NULL) is excluded by INNER JOIN.',
         gotcha: 'Without two distinct aliases (AS E and AS M), SQL cannot tell which copy of Employee_T you are referencing.',
         examHint: 'Mental Trace Exercise: Predict which 5 employees appear in the worked example and why EmployeeID = 1 (Robert Lewis) is excluded when using INNER JOIN vs. LEFT JOIN.',
-        prompt: 'Using a self join on Employee_T (E for employee, M for manager), list E.EmployeeName as Employee and M.EmployeeName as Manager for employees in the \'Sales\' department.',
+        prompt: 'Using a self join on Employee_T (E for employee, M for manager), list E.EmployeeName as Employee and M.EmployeeName as Manager for employees where E.Department = \'Sales\'.',
         hint: 'Filter WHERE E.Department = \'Sales\' after joining E.ManagerID = M.EmployeeID.',
         solution: `SELECT E.EmployeeName AS Employee,\n       M.EmployeeName AS Manager\nFROM Employee_T AS E\nINNER JOIN Employee_T AS M ON E.ManagerID = M.EmployeeID\nWHERE E.Department = 'Sales';`
       },
@@ -884,13 +1005,13 @@
         id: '7.1',
         module: 'Module 7: Free DDL / DML Sandbox',
         title: '7.1 Interactive MySQL Playground',
-        concept: 'Experiment freely with CREATE TABLE, ALTER TABLE, INSERT INTO, UPDATE, DELETE, and SELECT statements against the live in-browser database. Click the Reset DB button in the top bar anytime to restore all original tables.',
+        concept: 'Experiment freely with CREATE TABLE, ALTER TABLE, INSERT INTO, UPDATE, DELETE, and SELECT statements (including multi-statement scripts separated by semicolons) against the live in-browser database. Click the Reset DB button in the top bar anytime to restore all original tables.',
         blueprint: `-- Structure (DDL):\nALTER TABLE Product_T ADD InStock CHAR(1) DEFAULT 'Y';\n\n-- Data (DML):\nUPDATE Product_T SET ProductStandardPrice = ProductStandardPrice + 10 WHERE ProductID = 1;`,
         exampleSql: `SELECT * FROM Product_T ORDER BY ProductID ASC;`,
-        exampleNote: 'Try modifying rows with UPDATE or INSERT, then run SELECT * FROM Product_T; to verify your changes.',
+        exampleNote: 'Try running multiple statements together (e.g., UPDATE followed by SELECT * FROM Product_T;) and open Schema to inspect any new tables you create.',
         gotcha: 'Remember: ALTER TABLE changes columns/structure; UPDATE changes values inside existing rows.',
-        examHint: 'Use this sandbox to test Exam 2 Section A questions on live tables—for example, create small 2-column tables A(K, AVal) and B(K, BVal) and compare SELECT * FROM A NATURAL JOIN B vs. INNER JOIN!',
-        prompt: 'Free Sandbox: Write any DDL or DML statement (or click a snippet button below) and run it against the live database.',
+        examHint: 'Use this sandbox to test Exam 2 Section A questions on live tables—for example, create small 2-column tables A(K, AVal) and B(K, BVal), insert rows, and compare SELECT * FROM A NATURAL JOIN B vs. INNER JOIN!',
+        prompt: 'Free Sandbox: Write any DDL or DML statement (or multi-statement script) and run it against the live database.',
         hint: 'Click any snippet button above the editor to load valid ISM 6215 DDL/DML syntax.',
         isSandbox: true,
         solution: `UPDATE Product_T\nSET ProductStandardPrice = ProductStandardPrice + 25\nWHERE ProductFinish = 'Cherry';`
@@ -964,41 +1085,50 @@
     // 4. MYSQL DIAGNOSTICS & ALASQL EXECUTION BRIDGE
     // =========================================================================
     function analyzeSyntaxDiagnostics(rawSql) {
-      const trimmed = rawSql.trim();
+      const stripped = stripSqlComments(rawSql);
       const warnings = [];
       let fatalError = null;
 
-      if (!trimmed) {
-        return { fatalError: 'Please enter a SQL statement first.', warnings };
+      if (!stripped) {
+        return { fatalError: 'Please enter a SQL statement first.', warnings, stripped, statements: [] };
       }
 
-      // Inspect ONLY the outer WHERE clause (stop before GROUP BY, HAVING, ORDER BY, or subqueries)
-      const beforeSubquery = trimmed.split(/\(\s*SELECT/i)[0];
-      const whereOnlyMatch = beforeSubquery.match(/\bWHERE\b([\s\S]*?)(?:\bGROUP\s+BY\b|\bHAVING\b|\bORDER\s+BY\b|;|$)/i);
-      if (whereOnlyMatch && /\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(whereOnlyMatch[1])) {
-        fatalError = 'MySQL Error 1111 (HY000): Invalid use of group function in WHERE clause. Filter row values in WHERE, or filter group aggregates using GROUP BY ... HAVING.';
-        return { fatalError, warnings };
-      }
-
-      if (/\bORDER_BY\b/i.test(trimmed)) {
-        fatalError = 'Syntax Error: Write ORDER BY with a space, not ORDER_BY with an underscore.';
-        return { fatalError, warnings };
-      }
-
-      if (/;\s*HAVING\b/i.test(trimmed)) {
+      if (/;\s*HAVING\b/i.test(stripped)) {
         fatalError = 'Syntax Error: Do not place a semicolon before HAVING—it terminates the query prematurely.';
-        return { fatalError, warnings };
+        return { fatalError, warnings, stripped, statements: [] };
       }
 
-      if (!trimmed.endsWith(';')) {
+      const statements = splitSqlStatements(stripped);
+      for (const stmt of statements) {
+        // Inspect ONLY the outer WHERE clause of each statement (subqueries masked)
+        const maskedOuter = maskSubqueries(stmt);
+        const whereOnlyMatch = maskedOuter.match(/\bWHERE\b([\s\S]*?)(?:\bGROUP\s+BY\b|\bHAVING\b|\bORDER\s+BY\b|$)/i);
+        if (whereOnlyMatch && /\b(AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(whereOnlyMatch[1])) {
+          fatalError = 'MySQL Error 1111 (HY000): Invalid use of group function in WHERE clause. Filter row values in WHERE, or filter group aggregates using GROUP BY ... HAVING.';
+          return { fatalError, warnings, stripped, statements };
+        }
+        if (/\bORDER_BY\b/i.test(stmt)) {
+          fatalError = 'Syntax Error: Write ORDER BY with a space, not ORDER_BY with an underscore.';
+          return { fatalError, warnings, stripped, statements };
+        }
+      }
+
+      if (!stripped.endsWith(';')) {
         warnings.push('ISM 6215 Reminder: Terminate every SQL statement with a semicolon (;).');
       }
 
-      return { fatalError, warnings };
+      return { fatalError, warnings, stripped, statements };
     }
 
     function getTableColumns(tableName) {
       try {
+        const db = alasql.databases && alasql.databases.ism6215_db;
+        if (db && db.tables) {
+          const tblKey = Object.keys(db.tables).find(k => k.toLowerCase() === tableName.toLowerCase());
+          if (tblKey && db.tables[tblKey] && Array.isArray(db.tables[tblKey].columns) && db.tables[tblKey].columns.length > 0) {
+            return db.tables[tblKey].columns.map(c => c.columnid);
+          }
+        }
         const res = alasql(`SELECT * FROM ${tableName} LIMIT 1;`);
         if (Array.isArray(res) && res.length > 0) return Object.keys(res[0]);
       } catch (e) {}
@@ -1006,15 +1136,87 @@
       return meta ? meta.cols.map(c => c.name) : [];
     }
 
-    function preprocessForAlaSQL(sql) {
-      let clean = sql.trim().replace(/;+$/, '');
+    function rewriteExistsSubqueries(clean) {
+      let current = clean;
+      let guard = 0;
+      while (guard++ < 4) {
+        const m = current.match(/\b(NOT\s+)?EXISTS\s*\(/i);
+        if (!m) break;
+
+        const isNot = Boolean(m[1]);
+        const openIdx = m.index + m[0].length - 1;
+        const closeIdx = findBalancedParenEnd(current, openIdx);
+        if (closeIdx === -1) break;
+
+        const innerSql = current.slice(openIdx + 1, closeIdx).trim();
+        const outerBefore = current.slice(0, m.index);
+        const outerAfter = current.slice(closeIdx + 1);
+
+        const om = outerBefore.match(/\bFROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|ORDER\b|GROUP\b)(\w+))?\b/i);
+        const im = innerSql.match(/^SELECT\s+[\s\S]+?\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([\s\S]+)$/i);
+        if (!om || !im) break;
+
+        const outerTbl = om[1];
+        const outerAlias = om[2] || outerTbl;
+        const innerTbl = im[1];
+        const innerAlias = im[2] || innerTbl;
+        const innerWhere = im[3];
+
+        const parts = innerWhere.split(/\s+AND\s+/i).map(p => p.trim());
+        let corrIdx = -1;
+        let outerCol = null;
+        let innerCol = null;
+
+        for (let i = 0; i < parts.length; i++) {
+          const eq = parts[i].match(/^(?:(\w+)\.)?(\w+)\s*=\s*(?:(\w+)\.)?(\w+)$/);
+          if (!eq) continue;
+          const [, a1, c1, a2, c2] = eq;
+          const oNames = [outerAlias.toLowerCase(), outerTbl.toLowerCase()];
+          const iNames = [innerAlias.toLowerCase(), innerTbl.toLowerCase()];
+
+          const leftIsOuter = Boolean(a1 && oNames.includes(a1.toLowerCase()) && (!a2 || iNames.includes(a2.toLowerCase())));
+          const rightIsOuter = Boolean(a2 && oNames.includes(a2.toLowerCase()) && (!a1 || iNames.includes(a1.toLowerCase())));
+
+          if (leftIsOuter && !rightIsOuter) {
+            outerCol = c1; innerCol = c2; corrIdx = i; break;
+          } else if (rightIsOuter && !leftIsOuter) {
+            outerCol = c2; innerCol = c1; corrIdx = i; break;
+          } else if (leftIsOuter && rightIsOuter) {
+            if (a1.toLowerCase() === outerAlias.toLowerCase() && a2.toLowerCase() === innerAlias.toLowerCase()) {
+              outerCol = c1; innerCol = c2; corrIdx = i; break;
+            } else if (a2.toLowerCase() === outerAlias.toLowerCase() && a1.toLowerCase() === innerAlias.toLowerCase()) {
+              outerCol = c2; innerCol = c1; corrIdx = i; break;
+            }
+          }
+        }
+
+        if (corrIdx === -1) break;
+
+        const otherParts = parts.filter((_, idx) => idx !== corrIdx);
+        const extraClause = otherParts.length ? ` AND ${otherParts.join(' AND ')}` : '';
+        const op = isNot ? 'NOT IN' : 'IN';
+        const innerFrom = innerAlias.toLowerCase() !== innerTbl.toLowerCase() ? `${innerTbl} AS ${innerAlias}` : innerTbl;
+        const replacement = `${outerAlias}.${outerCol} ${op} (SELECT ${innerCol} FROM ${innerFrom} WHERE ${innerCol} IS NOT NULL${extraClause})`;
+        current = outerBefore + replacement + outerAfter;
+      }
+      return current;
+    }
+
+    function preprocessForAlaSQL(singleStmt) {
+      let clean = singleStmt.replace(/;+$/, '').trim();
+
+      // Normalize lecture-slide DDL syntax for AlaSQL compatibility
       clean = clean.replace(/\s+ON\s+(DELETE|UPDATE)\s+(RESTRICT|CASCADE|SET\s+NULL|NO\s+ACTION)/gi, '');
+      clean = clean.replace(/\bCONSTRAINT\s+\w+\s+(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK)/gi, '$1');
+      clean = clean.replace(/\bVARCHAR2\b/gi, 'VARCHAR');
+      clean = clean.replace(/\bNUMBER\s*\(/gi, 'DECIMAL(');
+
       const isNaturalJoin = /\bNATURAL\s+JOIN\b/i.test(clean);
 
       // 1. Rewrite NATURAL JOIN so AlaSQL joins on shared column names instead of Cartesian product
       if (isNaturalJoin) {
         const natMatch = clean.match(
-          /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+NATURAL\s+JOIN\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?([\s\S]*)$/i
+          /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!NATURAL\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|WHERE\b|ORDER\b|GROUP\b|HAVING\b|LIMIT\b|ON\b)(\w+))?\s+NATURAL\s+JOIN\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b|ORDER\b|GROUP\b|HAVING\b|LIMIT\b|INNER\b|LEFT\b|RIGHT\b|NATURAL\b|JOIN\b|ON\b)(\w+))?([\s\S]*)$/i
         );
         if (natMatch) {
           const [, selCols, t1, a1Raw, t2, a2Raw, rest] = natMatch;
@@ -1030,58 +1232,58 @@
         }
       }
 
-      // 2. Pre-evaluate non-correlated scalar subqueries inside HAVING (Lesson 5.3 & Exam 2 Q8/Q11)
-      const havingSubMatch = clean.match(
-        /(\bHAVING\b[\s\S]*?(?:>=|<=|<>|!=|=|>|<)\s*)\(\s*(SELECT\s+(?:AVG|SUM|COUNT|MIN|MAX)\s*\([^)]+\)\s+FROM\s+\w+(?:\s+WHERE\s+[^)]+)?)\s*\)/i
-      );
-      if (havingSubMatch) {
-        try {
-          const subRes = alasql(havingSubMatch[2]);
-          if (Array.isArray(subRes) && subRes.length > 0) {
-            const scalarVal = Object.values(subRes[0])[0];
-            if (typeof scalarVal === 'number' && !Number.isNaN(scalarVal)) {
-              clean = clean.replace(havingSubMatch[0], `${havingSubMatch[1]}${scalarVal}`);
-            }
+      // 2. Pre-evaluate non-correlated scalar subqueries inside HAVING using balanced parentheses
+      const havingStart = clean.match(/\bHAVING\b[\s\S]*?(?:>=|<=|<>|!=|=|>|<)\s*\(/i);
+      if (havingStart) {
+        const openIdx = havingStart.index + havingStart[0].length - 1;
+        const closeIdx = findBalancedParenEnd(clean, openIdx);
+        if (closeIdx !== -1) {
+          const subSql = clean.slice(openIdx + 1, closeIdx).trim();
+          if (/^SELECT\s+(?:AVG|SUM|COUNT|MIN|MAX)\s*\(/i.test(subSql)) {
+            try {
+              const subRes = alasql(subSql);
+              if (Array.isArray(subRes) && subRes.length > 0) {
+                const scalarVal = Object.values(subRes[0])[0];
+                if (typeof scalarVal === 'number' && !Number.isNaN(scalarVal)) {
+                  clean = clean.slice(0, openIdx) + String(scalarVal) + clean.slice(closeIdx + 1);
+                }
+              }
+            } catch (e) {}
           }
-        } catch (e) {}
+        }
       }
 
-      // 3. Rewrite correlated scalar MIN/MAX subqueries (Lesson 4.2, with optional table prefixes)
+      // 3. Rewrite correlated scalar aggregate subqueries (Lesson 4.2 & Exam 2 Q6 Query A)
       const corrScalarMatch = clean.match(
-        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*=\s*\(\s*SELECT\s+(MIN|MAX)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
+        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*\(\s*SELECT\s+(MIN|MAX|AVG|SUM|COUNT)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:(\w+)\.)?(\w+)\s*=\s*(?:(\w+)\.)?(\w+)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
       );
       if (corrScalarMatch) {
         const [
           , selCols, outerTbl, outerAliasRaw,
-          wOuterAliasRaw, wOuterCol, aggFn,
+          wOuterAliasRaw, wOuterCol, op, aggFn,
           , inAggCol, innerTbl, innerAliasRaw,
-          inWhereA1, inWhereC1, inWhereA2, inWhereC2, orderBy
+          inA1, inC1, inA2, inC2, orderBy
         ] = corrScalarMatch;
         const outerAlias = outerAliasRaw || outerTbl;
         const innerAlias = innerAliasRaw || innerTbl;
         const wOuterAlias = wOuterAliasRaw || outerAlias;
-        const innerGroupCol = inWhereA1.toLowerCase() === innerAlias.toLowerCase() ? inWhereC1 : inWhereC2;
-        const outerGroupCol = inWhereA1.toLowerCase() === outerAlias.toLowerCase() ? inWhereC1 : inWhereC2;
 
-        clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol}, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub.${innerGroupCol} AND ${wOuterAlias}.${wOuterCol} = _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+        let outerGroupCol = null;
+        let innerGroupCol = null;
+        if (inA1 && inA1.toLowerCase() === outerAlias.toLowerCase() && (!inA2 || inA2.toLowerCase() === innerAlias.toLowerCase())) {
+          outerGroupCol = inC1; innerGroupCol = inC2;
+        } else if (inA2 && inA2.toLowerCase() === outerAlias.toLowerCase() && (!inA1 || inA1.toLowerCase() === innerAlias.toLowerCase())) {
+          outerGroupCol = inC2; innerGroupCol = inC1;
+        }
+
+        if (outerGroupCol && innerGroupCol) {
+          clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol} AS _corr_grp, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub._corr_grp WHERE ${wOuterAlias}.${wOuterCol} ${op} _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+        }
       }
 
-      // 4. Rewrite correlated NOT EXISTS anti-joins (Lesson 5.1 & Exam 2 Q1/Q5 compound AND support)
-      const notExistsMatch = clean.match(
-        /SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(?:([\s\S]+?)\s+AND\s+)?NOT\s+EXISTS\s*\(\s*SELECT\s+(?:\*|1|\w+(?:\.\w+)?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?\s+WHERE\s+(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)(?:\s+AND\s+([\s\S]+?))?\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
-      );
-      if (notExistsMatch) {
-        const [
-          , selectCols, outerTbl, outerAliasRaw, outerExtraCond,
-          innerTbl, innerAliasRaw, a1, c1, a2, c2, innerExtraCond, orderBy
-        ] = notExistsMatch;
-        const outerAlias = outerAliasRaw || outerTbl;
-        const innerAlias = innerAliasRaw || innerTbl;
-        const innerCol = a1.toLowerCase() === innerAlias.toLowerCase() ? c1 : c2;
-        const outerCol = a1.toLowerCase() === outerAlias.toLowerCase() ? c1 : c2;
-        const outerPrefix = outerExtraCond ? `${outerExtraCond} AND ` : '';
-        const innerSuffix = innerExtraCond ? ` AND ${innerExtraCond}` : '';
-        clean = `SELECT ${selectCols} FROM ${outerTbl} AS ${outerAlias} WHERE ${outerPrefix}${outerAlias}.${outerCol} NOT IN (SELECT ${innerCol} FROM ${innerTbl} AS ${innerAlias} WHERE ${innerCol} IS NOT NULL${innerSuffix})${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+      // 4. Rewrite correlated EXISTS & NOT EXISTS subqueries (Slide 251, Lesson 5.1, Exam 2 Q1/Q5/Q15)
+      if (/\bEXISTS\s*\(/i.test(clean)) {
+        clean = rewriteExistsSubqueries(clean);
       }
 
       return { clean, isNaturalJoin };
@@ -1102,61 +1304,107 @@
         if (options.dropTableBefore) {
           alasql(`DROP TABLE IF EXISTS ${options.dropTableBefore};`);
         }
-        const { clean, isNaturalJoin } = preprocessForAlaSQL(rawSql);
-        let res = alasql(clean);
 
-        if (isNaturalJoin && Array.isArray(res) && res.length > 0) {
-          res = res.map(row => {
-            const deduped = {};
-            const seenLower = new Set();
-            for (const [k, v] of Object.entries(row)) {
-              const baseKey = k.replace(/_\d+$/, '').toLowerCase();
-              if (!seenLower.has(baseKey)) {
-                seenLower.add(baseKey);
-                deduped[k.replace(/_\d+$/, '')] = v;
+        let lastRes = null;
+        for (const stmt of diag.statements) {
+          const { clean, isNaturalJoin } = preprocessForAlaSQL(stmt);
+          let res = alasql(clean);
+
+          if (Array.isArray(res) && res.length > 0 && res[0] && typeof res[0] === 'object') {
+            res = res.map(row => {
+              const cleanedRow = {};
+              const seenLower = new Set();
+              for (const [k, v] of Object.entries(row)) {
+                if (k === '_corr_grp' || k === '_corr_agg') continue;
+                if (isNaturalJoin) {
+                  const baseKey = k.replace(/_\d+$/, '').toLowerCase();
+                  if (!seenLower.has(baseKey)) {
+                    seenLower.add(baseKey);
+                    cleanedRow[k.replace(/_\d+$/, '')] = v;
+                  }
+                } else {
+                  cleanedRow[k] = v;
+                }
               }
-            }
-            return deduped;
-          });
+              return cleanedRow;
+            });
+          }
+          lastRes = res;
         }
 
-        return { ok: true, rows: res, warnings: diag.warnings };
+        return { ok: true, rows: lastRes, warnings: diag.warnings, stripped: diag.stripped, stmtCount: diag.statements.length };
       } catch (err) {
         return { ok: false, error: err.message || String(err), warnings: diag.warnings };
       }
     }
 
-    function normalizeRows(rows) {
-      if (!Array.isArray(rows)) return [];
-      return rows.map(r => {
-        const obj = {};
-        for (const [k, v] of Object.entries(r)) {
-          const cleanKey = k.split('.').pop().toLowerCase();
-          obj[cleanKey] = typeof v === 'number' ? Number(v.toFixed(4)) : v;
-        }
-        return obj;
-      });
+    function normalizeValue(v) {
+      if (v === null || v === undefined) return null;
+      if (typeof v === 'number') return Number(v.toFixed(4));
+      return v;
     }
 
-    function compareResults(userRows, expectedRows, checkOrder) {
-      const u = normalizeRows(userRows);
-      const e = normalizeRows(expectedRows);
+    function extractOrderedRowValues(rows) {
+      if (!Array.isArray(rows)) return [];
+      return rows.map(r => Object.values(r).map(normalizeValue));
+    }
+
+    function getOrderBySpec(solutionSql) {
+      const m = solutionSql.match(/\bORDER\s+BY\s+([\s\S]+?)(?:;|$)/i);
+      if (!m) return null;
+      const firstTerm = m[1].split(',')[0].trim();
+      const isDesc = /\bDESC\b/i.test(firstTerm);
+      const colName = firstTerm.replace(/\b(ASC|DESC)\b/gi, '').trim().split('.').pop().toLowerCase();
+      return { colName, dir: isDesc ? 'DESC' : 'ASC' };
+    }
+
+    function compareResults(userRows, expectedRows, solutionSql) {
+      const u = extractOrderedRowValues(userRows);
+      const e = extractOrderedRowValues(expectedRows);
       if (u.length !== e.length) return false;
-      if (u.length === 0 && e.length === 0) return true;
+      if (u.length === 0) return true;
+      if (u[0].length !== e[0].length) return false;
 
-      const uKeys = Object.keys(u[0]);
-      const eKeys = Object.keys(e[0]);
-      if (uKeys.length !== eKeys.length) return false;
+      // 1. Exact multiset check (preserving column order within each row)
+      const uSorted = u.map(r => JSON.stringify(r)).sort();
+      const eSorted = e.map(r => JSON.stringify(r)).sort();
+      if (JSON.stringify(uSorted) !== JSON.stringify(eSorted)) return false;
 
-      const serializeRowOrdered = (row) => JSON.stringify(Object.values(row));
-      const uStr = u.map(serializeRowOrdered);
-      const eStr = e.map(serializeRowOrdered);
+      // 2. If ORDER BY is required, verify monotonic ordering on the sorted column (NULL-safe & tie-safe)
+      const orderSpec = getOrderBySpec(solutionSql);
+      if (!orderSpec) return true;
 
-      if (checkOrder) {
-        return JSON.stringify(uStr) === JSON.stringify(eStr);
-      } else {
-        return JSON.stringify(uStr.slice().sort()) === JSON.stringify(eStr.slice().sort());
+      const expKeys = Object.keys(expectedRows[0]).map(k => k.split('.').pop().toLowerCase());
+      const colIdx = expKeys.indexOf(orderSpec.colName);
+      if (colIdx !== -1) {
+        let seenNonNull = false;
+        let nullAfterNonNull = false;
+        let lastNonNull = null;
+        for (let i = 0; i < u.length; i++) {
+          const val = u[i][colIdx];
+          if (val === null) {
+            if (seenNonNull) nullAfterNonNull = true;
+            continue;
+          }
+          if (nullAfterNonNull) return false; // Disallow NULLs interleaved between non-null values
+          seenNonNull = true;
+          if (lastNonNull !== null) {
+            let cmp = 0;
+            if (typeof lastNonNull === 'number' && typeof val === 'number') {
+              cmp = lastNonNull > val ? 1 : (lastNonNull < val ? -1 : 0);
+            } else {
+              cmp = String(lastNonNull).toLowerCase().localeCompare(String(val).toLowerCase());
+            }
+            if (orderSpec.dir === 'ASC' && cmp > 0) return false;
+            if (orderSpec.dir === 'DESC' && cmp < 0) return false;
+          }
+          lastNonNull = val;
+        }
+        return true;
       }
+
+      // Fallback strict order check if sort column is not projected
+      return JSON.stringify(u.map(r => JSON.stringify(r))) === JSON.stringify(e.map(r => JSON.stringify(r)));
     }
 
     // =========================================================================
@@ -1289,13 +1537,20 @@
         if (useDefault) {
           return traceMultiLevelIndex(DEFAULT_INDEX_TREE, 365);
         }
-        const candidates = [55, 115, 195, 225, 285, 340, 390, 445, 475];
+        const prevKey = currentPhysProblem && currentPhysProblem.type === 'multilevel-index'
+          ? currentPhysProblem.data.searchKey
+          : null;
+        const candidates = [55, 115, 195, 240, 285, 340, 400, 445, 475].filter(k => k !== prevKey);
         const key = candidates[Math.floor(Math.random() * candidates.length)];
         return traceMultiLevelIndex(DEFAULT_INDEX_TREE, key);
       }
 
       if (physType === 'hashing') {
-        const key = useDefault ? 342 : (100 + Math.floor(Math.random() * 850));
+        const prevKey = currentPhysProblem && currentPhysProblem.type === 'hashing'
+          ? currentPhysProblem.data.key
+          : null;
+        let key = useDefault ? 342 : (100 + Math.floor(Math.random() * 850));
+        if (!useDefault && key === prevKey) key += 7;
         const divisor = 50;
         const bucket = key % divisor;
         return {
@@ -1443,14 +1698,17 @@
       if (rows.length === 0) {
         return `<div class="p-3 text-slate-400 text-xs text-center">Query returned 0 rows.</div>`;
       }
+      if (!rows[0] || typeof rows[0] !== 'object') {
+        return `<div class="p-3 text-emerald-300 font-mono text-xs text-left">Statement executed successfully.</div>`;
+      }
       const cols = Object.keys(rows[0]);
-      const thead = cols.map(c => `<th class="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-indigo-300 bg-slate-900 border-b border-slate-800 whitespace-nowrap">${c}</th>`).join('');
+      const thead = cols.map(c => `<th class="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-indigo-300 bg-slate-900 border-b border-slate-800 whitespace-nowrap">${escapeHtml(c)}</th>`).join('');
       const tbody = rows.map(r => {
         const tds = cols.map(c => {
           const val = r[c];
           const display = val === null || val === undefined
             ? `<span class="italic text-slate-500">NULL</span>`
-            : (typeof val === 'number' && !Number.isInteger(val) ? val.toFixed(2) : String(val));
+            : escapeHtml(typeof val === 'number' && !Number.isInteger(val) ? val.toFixed(2) : String(val));
           return `<td class="px-3 py-2 text-xs font-mono text-slate-200 border-b border-slate-800/70 whitespace-nowrap">${display}</td>`;
         }).join('');
         return `<tr class="hover:bg-slate-800/40">${tds}</tr>`;
@@ -1501,14 +1759,14 @@
                 : 'text-slate-300 hover:bg-slate-800/70'
             }">
               ${badge}
-              <span class="truncate">${item.title}</span>
+              <span class="truncate">${escapeHtml(item.title)}</span>
             </button>
           `;
         }).join('');
 
         return `
           <div>
-            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 px-1">${modName}</div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 px-1">${escapeHtml(modName)}</div>
             <div class="space-y-1">${itemBtns}</div>
           </div>
         `;
@@ -1698,7 +1956,7 @@
 
         els.walkStepCounter.textContent = `Step ${state.walkIndex + 1} of ${allSteps.length} • ${cur.phase}`;
         els.walkVisualContainer.innerHTML = renderBinaryArrayVisual(walkData.arr, cur.low, cur.high, cur.mid, cur.found);
-        els.walkExplanationBox.innerHTML = `<strong>Comparison #${cur.compNum} (Searching for ${cur.target}):</strong> ${cur.decision}`;
+        els.walkExplanationBox.innerHTML = `<strong>Comparison #${cur.compNum} (Searching for ${cur.target}):</strong> ${escapeHtml(cur.decision)}`;
         els.walkPrevBtn.disabled = state.walkIndex === 0;
         els.walkNextBtn.textContent = state.walkIndex === allSteps.length - 1 ? 'Finish Walkthrough → Go to Practice' : 'Next Step →';
       } else if (lesson.physType === 'multilevel-index') {
@@ -1877,7 +2135,7 @@
           els.sandboxSnippetsCard.classList.remove('hidden');
           els.snippetButtons.innerHTML = SANDBOX_SNIPPETS.map((s, i) => `
             <button data-snip="${i}" class="snip-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-sky-300 border border-slate-700 font-mono">
-              ${s.label}
+              ${escapeHtml(s.label)}
             </button>
           `).join('');
           document.querySelectorAll('.snip-btn').forEach(b => {
@@ -1899,7 +2157,7 @@
     function showFeedback(type, title, detail, warnings = []) {
       els.feedbackBanner.classList.remove('hidden');
       const warnHtml = warnings.length
-        ? `<div class="mt-2 pt-2 border-t border-white/10 text-amber-300 text-xs">${warnings.join('<br>')}</div>`
+        ? `<div class="mt-2 pt-2 border-t border-white/10 text-amber-300 text-xs">${warnings.map(escapeHtml).join('<br>')}</div>`
         : '';
 
       if (type === 'success') {
@@ -1911,14 +2169,34 @@
       }
 
       els.feedbackBanner.innerHTML = `
-        <div class="font-bold mb-0.5">${title}</div>
-        <div class="text-xs leading-relaxed opacity-95">${detail}</div>
+        <div class="font-bold mb-0.5">${escapeHtml(title)}</div>
+        <div class="text-xs leading-relaxed opacity-95">${escapeHtml(detail)}</div>
         ${warnHtml}
       `;
     }
 
     function openSchemaModal() {
-      const bodyHtml = SCHEMA_META.map(tbl => {
+      const baseNames = new Set(SCHEMA_META.map(t => t.name.toLowerCase()));
+      const extraTables = [];
+      try {
+        const db = alasql.databases && alasql.databases.ism6215_db;
+        if (db && db.tables) {
+          for (const [tName, tObj] of Object.entries(db.tables)) {
+            if (!baseNames.has(tName.toLowerCase())) {
+              extraTables.push({
+                name: tName,
+                desc: 'User-created table (Reset DB to remove)',
+                cols: Array.isArray(tObj.columns)
+                  ? tObj.columns.map(c => ({ name: c.columnid, type: c.dbtypeid || '', key: '' }))
+                  : []
+              });
+            }
+          }
+        }
+      } catch (e) {}
+
+      const allTables = [...SCHEMA_META, ...extraTables];
+      const bodyHtml = allTables.map(tbl => {
         let rows = [];
         try {
           alasql('USE ism6215_db;');
@@ -1927,9 +2205,9 @@
 
         const colsHtml = tbl.cols.map(c => `
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-mono">
-            <span class="text-slate-200">${c.name}</span>
-            <span class="text-slate-500">${c.type}</span>
-            ${c.key ? `<span class="text-amber-300 font-semibold">[${c.key}]</span>` : ''}
+            <span class="text-slate-200">${escapeHtml(c.name)}</span>
+            ${c.type ? `<span class="text-slate-500">${escapeHtml(c.type)}</span>` : ''}
+            ${c.key ? `<span class="text-amber-300 font-semibold">[${escapeHtml(c.key)}]</span>` : ''}
           </span>
         `).join(' ');
 
@@ -1937,10 +2215,10 @@
           <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div>
               <div class="flex items-center justify-between">
-                <h4 class="text-sm font-bold text-emerald-300 font-mono">${tbl.name}</h4>
+                <h4 class="text-sm font-bold text-emerald-300 font-mono">${escapeHtml(tbl.name)}</h4>
                 <span class="text-[11px] text-slate-400">${rows.length} rows</span>
               </div>
-              <p class="text-xs text-slate-400">${tbl.desc}</p>
+              <p class="text-xs text-slate-400">${escapeHtml(tbl.desc)}</p>
             </div>
             <div class="flex flex-wrap gap-1.5">${colsHtml}</div>
             <div class="overflow-x-auto rounded-lg border border-slate-800 max-h-48">
@@ -1969,6 +2247,13 @@
     // =========================================================================
     // 8. EVENT LISTENERS
     // =========================================================================
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        els.schemaModal.classList.add('hidden');
+        els.mobileDrawerOverlay.classList.add('hidden');
+      }
+    });
+
     els.sqlEditor.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -1981,8 +2266,12 @@
 
     els.examModeBtn.addEventListener('click', () => {
       state.examMode = !state.examMode;
+      if (state.examMode) {
+        state.usedHelpThisAttempt = false;
+      }
       saveState();
       applyExamModeUI();
+      showToast(state.examMode ? '🔒 Closed-Book Exam Mode enabled.' : '🔓 Study Mode enabled.', 'info');
     });
 
     document.getElementById('tabLearn').addEventListener('click', () => setSqlMode('learn'));
@@ -2004,7 +2293,7 @@
         els.exampleRowCount.textContent = Array.isArray(res.rows) ? `${res.rows.length} row(s)` : 'Executed';
         els.exampleOutputTable.innerHTML = renderTableHtml(res.rows);
       } else {
-        els.exampleOutputTable.innerHTML = `<div class="p-3 text-xs text-rose-300">${res.error}</div>`;
+        els.exampleOutputTable.innerHTML = `<div class="p-3 text-xs text-rose-300">${escapeHtml(res.error)}</div>`;
       }
     });
 
@@ -2017,7 +2306,10 @@
         showFeedback('error', 'SQL Error', res.error, res.warnings);
         return;
       }
-      els.queryStatusLabel.textContent = Array.isArray(res.rows) ? `${res.rows.length} row(s) returned` : 'Executed';
+      const statusText = Array.isArray(res.rows)
+        ? `${res.rows.length} row(s) returned`
+        : `${res.stmtCount || 1} statement(s) executed`;
+      els.queryStatusLabel.textContent = statusText;
       showFeedback('info', 'Query Executed', 'Review your result set below, then click Check Answer to validate.', res.warnings);
       els.resultsContainer.innerHTML = renderTableHtml(res.rows);
     });
@@ -2033,19 +2325,20 @@
         return;
       }
 
+      const strippedSql = userRes.stripped || stripSqlComments(userSql);
       els.resultsContainer.innerHTML = renderTableHtml(userRes.rows);
 
       if (lesson.isSandbox) {
-        showFeedback('success', 'Sandbox Statement Executed!', 'Your DDL/DML command ran cleanly against the live database.', userRes.warnings);
+        showFeedback('success', 'Sandbox Statement Executed!', `Ran ${userRes.stmtCount || 1} statement(s) cleanly against the live database.`, userRes.warnings);
         return;
       }
 
       if (lesson.isDdlTask) {
-        const hasTable = /CREATE\s+TABLE\s+WARRANTY_T\b/i.test(userSql);
-        const hasCols = /\bWARRANTYID\b/i.test(userSql) && /\bPRODUCTID\b/i.test(userSql) && /\bYEARS\b/i.test(userSql);
-        const hasPk = /PRIMARY\s+KEY\s*\(\s*WARRANTYID\s*\)/i.test(userSql);
-        const hasFk = /FOREIGN\s+KEY\s*\(\s*PRODUCTID\s*\)\s*REFERENCES\s+PRODUCT_T\s*\(\s*PRODUCTID\s*\)/i.test(userSql);
-        const hasRestrict = /ON\s+DELETE\s+RESTRICT/i.test(userSql);
+        const hasTable = /CREATE\s+TABLE\s+WARRANTY_T\b/i.test(strippedSql);
+        const hasCols = /\bWARRANTYID\b/i.test(strippedSql) && /\bPRODUCTID\b/i.test(strippedSql) && /\bYEARS\b/i.test(strippedSql);
+        const hasPk = /PRIMARY\s+KEY\s*\(\s*WARRANTYID\s*\)/i.test(strippedSql) || /\bWARRANTYID\b[^,\n)]*\bPRIMARY\s+KEY\b/i.test(strippedSql);
+        const hasFk = /FOREIGN\s+KEY\s*\(\s*PRODUCTID\s*\)\s*REFERENCES\s+PRODUCT_T\s*\(\s*PRODUCTID\s*\)/i.test(strippedSql);
+        const hasRestrict = /ON\s+DELETE\s+RESTRICT/i.test(strippedSql);
 
         if (hasTable && hasCols && hasPk && hasFk && hasRestrict) {
           recordLessonCompletion(lesson);
@@ -2057,19 +2350,27 @@
           }
         } else {
           els.queryStatusLabel.textContent = 'Check Constraints';
-          showFeedback('error', 'Missing Required Key or Constraint', 'Verify that Warranty_T includes WarrantyID, ProductID, Years, PRIMARY KEY (WarrantyID), and FOREIGN KEY (ProductID) REFERENCES Product_T(ProductID) ON DELETE RESTRICT.', userRes.warnings);
+          showFeedback('error', 'Missing Required Key or Constraint', 'Verify that Warranty_T includes WarrantyID, ProductID, Years, a PRIMARY KEY on WarrantyID, and FOREIGN KEY (ProductID) REFERENCES Product_T(ProductID) ON DELETE RESTRICT.', userRes.warnings);
         }
         return;
       }
 
-      const expectedRes = executeSql(lesson.solution);
-      const checkOrder = /ORDER\s+BY/i.test(lesson.solution);
-      const isMatch = compareResults(userRes.rows, expectedRes.rows, checkOrder);
-
-      if (lesson.id === '5.2' && (!/\bDISTINCT\b/i.test(userSql) || !/\bJOIN\b/i.test(userSql))) {
+      // Structural requirements for targeted concept lessons
+      if (lesson.id === '4.2' && !/\(\s*SELECT\b/i.test(strippedSql)) {
+        showFeedback('error', 'Use a Correlated Subquery', 'Write a correlated subquery in WHERE matching B.ProductFinish = A.ProductFinish to find the minimum price per finish.', userRes.warnings);
+        return;
+      }
+      if (lesson.id === '4.3' && !/\bFROM\b[\s\S]*?\(\s*SELECT\b/i.test(strippedSql)) {
+        showFeedback('error', 'Use a Derived Table in FROM', 'Place the AVG(Salary) subquery inside the FROM clause with alias AS Avg_T.', userRes.warnings);
+        return;
+      }
+      if (lesson.id === '5.2' && (!/\bDISTINCT\b/i.test(strippedSql) || !/\bJOIN\b/i.test(strippedSql) || /\b(LEFT|RIGHT|OUTER|NATURAL|CROSS)\s+JOIN\b/i.test(strippedSql))) {
         showFeedback('error', 'Use INNER JOIN + DISTINCT', 'Combine INNER JOIN between Customer_T and Order_T with SELECT DISTINCT to eliminate duplicate customer rows.', userRes.warnings);
         return;
       }
+
+      const expectedRes = executeSql(lesson.solution);
+      const isMatch = compareResults(userRes.rows, expectedRes.rows, lesson.solution);
 
       if (isMatch) {
         recordLessonCompletion(lesson);
@@ -2090,7 +2391,7 @@
       const lesson = LESSONS[state.currentLessonIndex];
       els.helperBox.classList.remove('hidden');
       els.helperBox.className = 'rounded-lg p-3 text-xs leading-relaxed border bg-amber-950/40 border-amber-500/30 text-amber-200';
-      els.helperBox.innerHTML = `<strong>Hint:</strong> ${lesson.hint}`;
+      els.helperBox.innerHTML = `<strong>Hint:</strong> ${escapeHtml(lesson.hint)}`;
     });
 
     document.getElementById('solutionBtn').addEventListener('click', () => {
@@ -2098,7 +2399,7 @@
       const lesson = LESSONS[state.currentLessonIndex];
       els.helperBox.classList.remove('hidden');
       els.helperBox.className = 'rounded-lg p-3 text-xs leading-relaxed border bg-slate-950 border-slate-700 text-sky-300';
-      els.helperBox.innerHTML = `<div class="text-slate-400 font-sans font-semibold mb-1">Reference Solution:</div><pre class="overflow-x-auto">${lesson.solution}</pre>`;
+      els.helperBox.innerHTML = `<div class="text-slate-400 font-sans font-semibold mb-1">Reference Solution:</div><pre class="overflow-x-auto">${escapeHtml(lesson.solution)}</pre>`;
     });
 
     document.getElementById('clearEditorBtn').addEventListener('click', () => {
@@ -2171,13 +2472,13 @@
         const s2 = d.trace2.map(s => `pos ${s.mid + 1} (${s.val})`).join(' → ');
         els.physFeedbackBanner.innerHTML = `
           <strong>Step-by-Step Trace:</strong><br>
-          • Locate <strong>${d.t1}</strong>: ${s1} = <strong>${d.trace1.length} comparisons</strong><br>
-          • Locate <strong>${d.t2}</strong>: ${s2} = <strong>${d.trace2.length} comparisons</strong>
+          • Locate <strong>${d.t1}</strong>: ${escapeHtml(s1)} = <strong>${d.trace1.length} comparisons</strong><br>
+          • Locate <strong>${d.t2}</strong>: ${escapeHtml(s2)} = <strong>${d.trace2.length} comparisons</strong>
         `;
       } else if (lesson.physType === 'multilevel-index') {
         els.physFeedbackBanner.innerHTML = `
           <strong>Step-by-Step Trace for ${d.searchKey}:</strong><br>
-          ${d.steps.map(s => `• ${s.text}`).join('<br>')}
+          ${d.steps.map(s => `• ${escapeHtml(s.text)}`).join('<br>')}
         `;
       } else if (lesson.physType === 'hashing') {
         els.physFeedbackBanner.innerHTML = `
@@ -2240,13 +2541,13 @@
       if (isCorrect) {
         recordLessonCompletion(lesson);
         els.physFeedbackBanner.className = 'rounded-lg p-3.5 text-xs sm:text-sm border bg-emerald-950/60 border-emerald-500/40 text-emerald-200';
-        els.physFeedbackBanner.innerHTML = `<strong>✓ Correct!</strong> ${msg}`;
+        els.physFeedbackBanner.innerHTML = `<strong>✓ Correct!</strong> ${escapeHtml(msg)}`;
         if (state.currentLessonIndex < LESSONS.length - 1) {
           els.physNextLessonBtn.classList.remove('hidden');
         }
       } else {
         els.physFeedbackBanner.className = 'rounded-lg p-3.5 text-xs sm:text-sm border bg-rose-950/60 border-rose-500/40 text-rose-200';
-        els.physFeedbackBanner.innerHTML = `<strong>✗ Check Your Trace:</strong> ${msg}`;
+        els.physFeedbackBanner.innerHTML = `<strong>✗ Check Your Trace:</strong> ${escapeHtml(msg)}`;
       }
     });
 
@@ -2269,8 +2570,9 @@
     });
 
     document.getElementById('resetDbBtn').addEventListener('click', () => {
-      initDatabase();
-      showFeedback('info', 'Database Reset', 'All 5 relational tables have been restored to their original state.');
+      if (initDatabase()) {
+        showToast('Database reset: all 5 tables restored to initial state.', 'success');
+      }
     });
 
     document.getElementById('openDrawerBtn').addEventListener('click', () => els.mobileDrawerOverlay.classList.remove('hidden'));
@@ -2290,6 +2592,7 @@
       saveState();
       initDatabase();
       renderLesson();
+      showToast('All lesson progress and tables have been reset.', 'info');
     }
 
     document.getElementById('resetProgressDesktop').addEventListener('click', resetAllProgress);
