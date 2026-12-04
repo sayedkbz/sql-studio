@@ -1151,7 +1151,7 @@
           state.completedIds = saved.completedIds;
           state.cleanCompletedIds = Array.isArray(saved.cleanCompletedIds) ? saved.cleanCompletedIds : [];
           state.examMode = Boolean(saved.examMode);
-          if (typeof saved.currentLessonIndex === 'number' && saved.currentLessonIndex < LESSONS.length) {
+          if (Number.isInteger(saved.currentLessonIndex) && saved.currentLessonIndex >= 0 && saved.currentLessonIndex < LESSONS.length) {
             state.currentLessonIndex = saved.currentLessonIndex;
           }
         }
@@ -1183,9 +1183,13 @@
         const openI = idx + m.index;
         const closeI = findBalancedParenEnd(fromClause, openI);
         if (closeI === -1) break;
-        const after = fromClause.slice(closeI + 1).trimStart();
-        const aliasM = after.match(/^(?:AS\s+)?(?!WHERE\b|ON\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|JOIN\b|GROUP\b|ORDER\b|HAVING\b)([A-Za-z_]\w*)/i);
-        if (!aliasM) return true;
+        const before = fromClause.slice(0, openI).trimEnd();
+        const isDerivedTablePos = /(?:^|,|\bJOIN)\s*$/i.test(before);
+        if (isDerivedTablePos) {
+          const after = fromClause.slice(closeI + 1).trimStart();
+          const aliasM = after.match(/^(?:AS\s+)?(?!WHERE\b|ON\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|JOIN\b|GROUP\b|ORDER\b|HAVING\b)([A-Za-z_]\w*)/i);
+          if (!aliasM) return true;
+        }
         idx = closeI + 1;
       }
       return false;
@@ -1282,7 +1286,7 @@
       // Check self-table correlation when outer uses table name directly and inner uses a distinct alias
       const innerSpan = extractOuterFromSpan(subSql);
       if (innerSpan) {
-        const im = innerSpan.text.match(/^\s*(\w+)\s+(?:AS\s+)?(?!WHERE\b|GROUP\b|ORDER\b|HAVING\b)(\w+)/i);
+        const im = innerSpan.text.match(/^\s*(\w+)\s+(?:AS\s+)?(?!WHERE\b|GROUP\b|ORDER\b|HAVING\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|FULL\b|JOIN\b|ON\b|LIMIT\b)(\w+)/i);
         if (im) {
           const itbl = im[1].toLowerCase();
           const ialias = im[2].toLowerCase();
@@ -1476,40 +1480,50 @@
         const outerBefore = current.slice(0, m.index);
         const outerAfter = current.slice(closeIdx + 1);
 
-        const om = outerBefore.match(/\bFROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b|INNER\b|LEFT\b|RIGHT\b|JOIN\b|ORDER\b|GROUP\b)(\w+))?\b/i);
-        const im = innerSql.match(/^SELECT\s+[\s\S]+?\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([\s\S]+)$/i);
-        if (!om || !im) break;
+        const outerSpan = extractOuterFromSpan(outerBefore);
+        const im = innerSql.match(/^SELECT\s+[\s\S]+?\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|JOIN\b)(\w+))?\s+WHERE\s+([\s\S]+)$/i);
+        if (!outerSpan || !im) break;
 
-        const outerTbl = om[1];
-        const outerAlias = om[2] || outerTbl;
+        const outerPairs = [];
+        const pairRe = /(?:^|,|\bJOIN)\s*(\w+)(?:\s+(?:AS\s+)?(?!ON\b|WHERE\b|INNER\b|LEFT\b|RIGHT\b|CROSS\b|NATURAL\b|FULL\b|JOIN\b|GROUP\b|ORDER\b|HAVING\b)(\w+))?/gi;
+        const maskedOuterFrom = maskSubqueries(outerSpan.text);
+        let pm;
+        while ((pm = pairRe.exec(maskedOuterFrom)) !== null) {
+          if (pm[1] === '__SUBQUERY__') continue;
+          outerPairs.push({ tbl: pm[1], alias: pm[2] || pm[1] });
+        }
+        if (outerPairs.length === 0) break;
+
         const innerTbl = im[1];
         const innerAlias = im[2] || innerTbl;
         const innerWhere = im[3];
 
         const parts = splitTopLevelAnd(innerWhere);
         let corrIdx = -1;
+        let outerAlias = null;
         let outerCol = null;
         let innerCol = null;
+        const iNames = [innerAlias.toLowerCase(), innerTbl.toLowerCase()];
 
-        for (let i = 0; i < parts.length; i++) {
+        for (let i = 0; i < parts.length && corrIdx === -1; i++) {
           const eq = parts[i].match(/^(?:(\w+)\.)?(\w+)\s*=\s*(?:(\w+)\.)?(\w+)$/);
           if (!eq) continue;
           const [, a1, c1, a2, c2] = eq;
-          const oNames = [outerAlias.toLowerCase(), outerTbl.toLowerCase()];
-          const iNames = [innerAlias.toLowerCase(), innerTbl.toLowerCase()];
+          for (const opair of outerPairs) {
+            const oNames = [opair.alias.toLowerCase(), opair.tbl.toLowerCase()];
+            const leftIsOuter = Boolean(a1 && oNames.includes(a1.toLowerCase()) && (!a2 || iNames.includes(a2.toLowerCase())));
+            const rightIsOuter = Boolean(a2 && oNames.includes(a2.toLowerCase()) && (!a1 || iNames.includes(a1.toLowerCase())));
 
-          const leftIsOuter = Boolean(a1 && oNames.includes(a1.toLowerCase()) && (!a2 || iNames.includes(a2.toLowerCase())));
-          const rightIsOuter = Boolean(a2 && oNames.includes(a2.toLowerCase()) && (!a1 || iNames.includes(a1.toLowerCase())));
-
-          if (leftIsOuter && !rightIsOuter) {
-            outerCol = c1; innerCol = c2; corrIdx = i; break;
-          } else if (rightIsOuter && !leftIsOuter) {
-            outerCol = c2; innerCol = c1; corrIdx = i; break;
-          } else if (leftIsOuter && rightIsOuter) {
-            if (a1.toLowerCase() === outerAlias.toLowerCase() && a2.toLowerCase() === innerAlias.toLowerCase()) {
-              outerCol = c1; innerCol = c2; corrIdx = i; break;
-            } else if (a2.toLowerCase() === outerAlias.toLowerCase() && a1.toLowerCase() === innerAlias.toLowerCase()) {
-              outerCol = c2; innerCol = c1; corrIdx = i; break;
+            if (leftIsOuter && !rightIsOuter) {
+              outerAlias = opair.alias; outerCol = c1; innerCol = c2; corrIdx = i; break;
+            } else if (rightIsOuter && !leftIsOuter) {
+              outerAlias = opair.alias; outerCol = c2; innerCol = c1; corrIdx = i; break;
+            } else if (leftIsOuter && rightIsOuter) {
+              if (a1.toLowerCase() === opair.alias.toLowerCase() && a2.toLowerCase() === innerAlias.toLowerCase()) {
+                outerAlias = opair.alias; outerCol = c1; innerCol = c2; corrIdx = i; break;
+              } else if (a2.toLowerCase() === opair.alias.toLowerCase() && a1.toLowerCase() === innerAlias.toLowerCase()) {
+                outerAlias = opair.alias; outerCol = c2; innerCol = c1; corrIdx = i; break;
+              }
             }
           }
         }
@@ -1577,13 +1591,13 @@
 
       // 4. Rewrite correlated scalar aggregate subqueries (Lesson 4.2 & Exam 2 Q6 Query A)
       const corrScalarMatch = clean.match(
-        /^SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:([\s\S]+?)\s+AND\s+)?(?:(\w+)\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*\(\s*SELECT\s+(MIN|MAX|AVG|SUM|COUNT)\s*\(\s*(?:(\w+)\.)?(\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([\s\S]+?)\s*\)(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
+        /^SELECT\s+([\s\S]+?)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+(?:([\s\S]+?)\s+AND\s+)?(?:(\w+)\.)?(\w+)\s*(>=|<=|<>|!=|=|>|<)\s*\(\s*SELECT\s+(MIN|MAX|AVG|SUM|COUNT)\s*\(\s*(?:(\w+)\.)?(\*|\w+)\s*\)\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([\s\S]+?)\s*\)(?:\s+AND\s+([\s\S]+?))?(?:\s+ORDER\s+BY\s+([\s\S]+))?$/i
       );
       if (corrScalarMatch) {
         const [
-          , selCols, outerTbl, outerAliasRaw, outerExtraCond,
+          , selCols, outerTbl, outerAliasRaw, outerExtraBefore,
           wOuterAliasRaw, wOuterCol, op, aggFn,
-          , inAggCol, innerTbl, innerAliasRaw, innerWhere, orderBy
+          , inAggCol, innerTbl, innerAliasRaw, innerWhere, outerExtraAfter, orderBy
         ] = corrScalarMatch;
         const outerAlias = outerAliasRaw || outerTbl;
         const innerAlias = innerAliasRaw || innerTbl;
@@ -1606,9 +1620,12 @@
 
         if (corrIdx !== -1) {
           const otherInner = parts.filter((_, idx) => idx !== corrIdx);
+          const innerFrom = innerAlias.toLowerCase() !== innerTbl.toLowerCase() ? `${innerTbl} AS ${innerAlias}` : innerTbl;
           const innerExtraWhere = otherInner.length ? ` WHERE ${otherInner.join(' AND ')}` : '';
-          const outerPrefix = outerExtraCond ? `${outerExtraCond} AND ` : '';
-          clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerGroupCol} AS _corr_grp, ${aggFn}(${inAggCol}) AS _corr_agg FROM ${innerTbl}${innerExtraWhere} GROUP BY ${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub._corr_grp WHERE ${outerPrefix}${wOuterAlias}.${wOuterCol} ${op} _corr_sub._corr_agg${orderBy ? ' ORDER BY ' + orderBy : ''}`;
+          const innerAggExpr = inAggCol === '*' ? '*' : `${innerAlias}.${inAggCol}`;
+          const outerPrefix = outerExtraBefore ? `${outerExtraBefore} AND ` : '';
+          const outerSuffix = outerExtraAfter ? ` AND ${outerExtraAfter}` : '';
+          clean = `SELECT ${selCols} FROM ${outerTbl} AS ${outerAlias} INNER JOIN (SELECT ${innerAlias}.${innerGroupCol} AS _corr_grp, ${aggFn}(${innerAggExpr}) AS _corr_agg FROM ${innerFrom}${innerExtraWhere} GROUP BY ${innerAlias}.${innerGroupCol}) AS _corr_sub ON ${outerAlias}.${outerGroupCol} = _corr_sub._corr_grp WHERE ${outerPrefix}${wOuterAlias}.${wOuterCol} ${op} _corr_sub._corr_agg${outerSuffix}${orderBy ? ' ORDER BY ' + orderBy : ''}`;
         }
       }
 
@@ -1992,6 +2009,7 @@
         els.cheatSheetBox.classList.add('hidden');
         els.helperBox.classList.add('hidden');
         els.physShowTraceBtn.classList.add('hidden');
+        els.physFeedbackBanner.classList.add('hidden');
       } else {
         els.examModeBtn.className = 'px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] sm:text-xs font-medium text-slate-300 border border-slate-700 flex items-center gap-1';
         els.examModeIcon.textContent = '🔓';
@@ -2528,7 +2546,22 @@
         }
       } catch (e) {}
 
-      const allTables = [...SCHEMA_META, ...extraTables];
+      const hydratedBase = SCHEMA_META.map(tbl => {
+        const mergedCols = tbl.cols.map(c => ({ ...c }));
+        try {
+          const db = alasql.databases && alasql.databases.ism6215_db;
+          const tKey = db && db.tables ? Object.keys(db.tables).find(k => k.toLowerCase() === tbl.name.toLowerCase()) : null;
+          if (tKey && Array.isArray(db.tables[tKey].columns)) {
+            for (const liveCol of db.tables[tKey].columns) {
+              if (!mergedCols.some(c => c.name.toLowerCase() === liveCol.columnid.toLowerCase())) {
+                mergedCols.push({ name: liveCol.columnid, type: liveCol.dbtypeid || '', key: 'ALTER ADD' });
+              }
+            }
+          }
+        } catch (e) {}
+        return { ...tbl, cols: mergedCols };
+      });
+      const allTables = [...hydratedBase, ...extraTables];
       const bodyHtml = allTables.map(tbl => {
         let rows = [];
         try {
